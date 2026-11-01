@@ -1,0 +1,26 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {commands} from '../src/commands.js';
+test('setup command asks for one log channel',()=>{
+ const command=commands.find(c=>c.name==='ตั้งค่า')!.toJSON();
+ assert.deepEqual(command.options?.map(o=>o.name),['ห้องล็อก']);
+});
+test('punish command only requires the user',()=>{
+ const command=commands.find(c=>c.name==='ลงโทษ')!.toJSON();
+ assert.deepEqual(command.options?.map(o=>o.name),['ผู้ใช้']);
+});
+test('expiration log has its own channel setting',()=>{
+ const command=commands.find(c=>c.name==='ตั้งค่าห้องหมดโทษ')!.toJSON();
+ assert.deepEqual(command.options?.map(o=>o.name),['ห้อง']);
+});
+
+test('punishment roles have their own setup command',()=>{
+ const command=commands.find(c=>c.name==='ตั้งยศลงโทษ')!.toJSON();
+ assert.deepEqual(command.options?.map(o=>o.name),['ยศ']);
+});
+test('staff role configuration supports adding and removing roles',()=>{
+ for(const name of ['ตั้งยศทีมงาน','ลบยศทีมงาน']){
+  const command=commands.find(c=>c.name===name)!.toJSON();assert.deepEqual(command.options ?? [],[]);
+ }
+ const command=commands.find(c=>c.name==='ลงโทษ')!.toJSON();assert.equal(command.default_member_permissions,null);
+});

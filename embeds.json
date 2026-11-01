@@ -1,0 +1,9 @@
+{
+ "summons": {"description":"# 📜 __หมายเรียกจาก Admin__ <:warn:1566472146249719968>\nผู้เรียก:  **{moderator}**\n\nเรียกสมาชิก: **{user} | ({username})**\n\nรายละเอียด: {reason}\n\nมาที่ห้อง: **{voice}**\n\nภายในเวลา : {deadline}\nจะลงโทษ: {consequence}\nกรุณามาตามหมายเรียกที่กำหนด!!<:warn:1566472146249719968>","color":15548997},
+ "punishment": {"description":"# __<:megaphoneee:1566471941055979540> แจ้งเตือนลงโทษสมาชิก!!!__<:crimson:1566472019510435961> \n\n\n สมาชิก: **{user} | ({username})** \n ลงโทษ: **{role}** <:crimson:1566472019510435961> \n\n __ผู้พิพากษา__: **{moderator}**\n\n เหตุผล: **{reason}**\n\nเริ่มลงโทษเวลา: **{started}**\n หมดโทษ: **{expires}**","color":16711680},
+ "kick": {"title":"👢 เตะสมาชิก","description":"**ผู้ใช้:** {user}\n**ผู้ดำเนินการ:** {moderator}\n**เหตุผล:** {reason}","color":16753920},
+ "ban": {"title":"🔨 แบนสมาชิก","description":"**ผู้ใช้:** {user}\n**ผู้ดำเนินการ:** {moderator}\n**เหตุผล:** {reason}","color":15548997},
+ "expired": {"description":"# __<:megaphoneee:1566471941055979540> แจ้งหมดโทษสมาชิก!!!__\n\n\n สมาชิก: **{user} | ({username})** \n โดนลงโทษ: **{role}** <:crimson:1566472019510435961> \n\n __ผู้พิพากษา__: **{moderator}**\n\n เหตุผล: **{reason}**\n\n **หมดโทษแล้วที่:** **{expires}**","color":65407},
+ "manual_moderation": {"description":"# <:developer:1566472069431165080> การดำเนินการโดยผู้ดูแล\nการดำเนินการ: **{action}**\nสมาชิก: **{user} | ({username})**\n__ผู้ดำเนินการ__: **{moderator}**\nเหตุผล: **{reason}**\nเวลา: **{started}**\nสิ้นสุด: **{expires}**","color":16753920},
+ "rejoin": {"title":"⚠️ สมาชิกที่มีประวัติโทษกลับเข้ามาใหม่","description":"**สมาชิก:** {user}\n**ยศ:** {role}\n**เหตุผล:** {reason}\n**เริ่มลงโทษ:** {started}\n**หมดโทษ:** {expires}","color":16753920}
+}

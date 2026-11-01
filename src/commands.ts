@@ -1,0 +1,12 @@
+import { SlashCommandBuilder, PermissionFlagsBits, ChannelType } from 'discord.js';
+const base=(name:string,description:string,permission:bigint|null)=>new SlashCommandBuilder().setName(name).setDescription(description).setDefaultMemberPermissions(permission).setDMPermission(false);
+export const commands=[
+ base('ตั้งค่า','ตั้งค่าห้องแจ้งเตือน',PermissionFlagsBits.Administrator).addChannelOption(x=>x.setName('ห้องล็อก').setDescription('ห้อง Log').addChannelTypes(ChannelType.GuildText).setRequired(true)),
+ base('ตั้งยศลงโทษ','เพิ่มยศที่อนุญาตให้ลงโทษ',PermissionFlagsBits.Administrator).addRoleOption(x=>x.setName('ยศ').setDescription('ยศลงโทษ').setRequired(true)),
+ ...(['ตั้งยศทีมงาน','ลบยศทีมงาน'] as const).map(name=>base(name,'จัดการยศทีมงานที่ใช้บอทได้',PermissionFlagsBits.Administrator)),
+ base('ตั้งค่าห้องหมดโทษ','ตั้งห้องแจ้งโทษหมดอายุแยก',PermissionFlagsBits.Administrator).addChannelOption(x=>x.setName('ห้อง').setDescription('ห้องแจ้งโทษหมดอายุ').addChannelTypes(ChannelType.GuildText).setRequired(true)),
+ base('เรียก','ส่งหมายเรียกสมาชิก',PermissionFlagsBits.ModerateMembers).addUserOption(x=>x.setName('ผู้ใช้').setDescription('ผู้ถูกเรียก').setRequired(true)),
+ base('ลงโทษ','จัดการการลงโทษ',null).addUserOption(x=>x.setName('ผู้ใช้').setDescription('สมาชิก').setRequired(true)),
+ ...(['เตะ','แบน'] as const).map(name=>base(name,`${name}สมาชิก`,name==='เตะ'?PermissionFlagsBits.KickMembers:PermissionFlagsBits.BanMembers).addUserOption(x=>x.setName('ผู้ใช้').setDescription('สมาชิก').setRequired(true)).addStringOption(x=>x.setName('เหตุผล').setDescription('เหตุผล').setRequired(true).setMaxLength(500))),
+ base('ประวัติ','ดูประวัติการลงโทษ',PermissionFlagsBits.ModerateMembers).addStringOption(x=>x.setName('ไอดี').setDescription('Discord user ID').setRequired(true))
+];
