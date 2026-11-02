@@ -6,3 +6,9 @@ export function parseDuration(input:string):number|null {
  if(!Number.isSafeInteger(minutes)||minutes<1||minutes>5256000)throw new Error('ระยะเวลาต้องอยู่ระหว่าง 1 นาที ถึง 10 ปี');
  return minutes;
 }
+export function punishmentDurationSuffix(minutes:number|null):string {
+ if(minutes===null)return '';
+ const days=Math.floor(minutes/1440),hours=Math.floor(minutes%1440/60),remaining=minutes%60;
+ const parts=[days?`${days}วัน`:'',hours?`${hours}ชั่วโมง`:'',remaining?`${remaining}นาที`:''].filter(Boolean);
+ return ` (${parts.join(' ')})`;
+}
