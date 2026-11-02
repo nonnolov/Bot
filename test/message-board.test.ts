@@ -14,6 +14,14 @@ test('public message hides sender and disables mentions',()=>{
  assert.deepEqual(post.allowedMentions,{parse:[]});
  assert.ok(!json.includes('sender-id'));
 });
+test('form permits an optional recipient and mentions only that recipient',()=>{
+ const form=JSON.stringify(messageModal('123','456').toJSON());
+ assert.match(form,/recipient/);
+ const post=publicMessage('hello @everyone','alias','request-id','123456789012345678');
+ assert.equal(post.content,'ถึง: <@123456789012345678>');
+ assert.deepEqual(post.allowedMentions,{parse:[],users:['123456789012345678']});
+ assert.equal(publicMessage('hello','','id').content,undefined);
+});
 test('publishes only after log succeeds and links the log to the message',async()=>{
  const events:string[]=[];
  await assert.rejects(deliverMessage(async()=>{events.push('log');throw Error('no permission');},async()=>{events.push('post');return 'url';},async()=>{}));

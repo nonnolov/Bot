@@ -65,6 +65,7 @@ client.on(Events.InteractionCreate,async interaction=>{
    const [,destinationId,logId]=interaction.customId.split(':');
    if(!/^\d{17,20}$/.test(destinationId??'')||!/^\d{17,20}$/.test(logId??'')||destinationId===logId)throw new Error('การตั้งค่าห้องไม่ถูกต้อง');
    const message=interaction.fields.getTextInputValue('message').trim();const alias=interaction.fields.getTextInputValue('alias').trim();
+   const recipient=interaction.fields.fields.has('recipient')?interaction.fields.getSelectedUsers('recipient')?.first()?.id:undefined;
    if(!message)throw new Error('กรุณากรอกข้อความ');
    const destination=await interaction.guild.channels.fetch(destinationId);const logChannel=await interaction.guild.channels.fetch(logId);
    if(!destination||destination.type!==ChannelType.GuildText||!logChannel||logChannel.type!==ChannelType.GuildText)throw new Error('ไม่พบห้องฝากบอกหรือห้องทีมงาน');
@@ -72,7 +73,7 @@ client.on(Events.InteractionCreate,async interaction=>{
    let logMessage:Awaited<ReturnType<typeof logChannel.send>>|undefined;let published=false;
    try{
     await deliverMessage(async()=>{logMessage=await logChannel.send({content:`ผู้ส่ง: ${interaction.user.id}\nรหัส: ${interaction.id}`,embeds:publicMessage(message,alias,interaction.id).embeds,allowedMentions:{parse:[]}});},
-     async()=>{const sent=await destination.send(publicMessage(message,alias,interaction.id));published=true;return sent.url;},
+     async()=>{const sent=await destination.send(publicMessage(message,alias,interaction.id,recipient));published=true;return sent.url;},
      async url=>{await logMessage!.edit({content:`ผู้ส่ง: ${interaction.user.id}\nรหัส: ${interaction.id}\nข้อความ: ${url}`,allowedMentions:{parse:[]}});});
    }catch{throw new Error(published?'ส่งข้อความแล้ว แต่ปรับปรุง Log ไม่สำเร็จ โปรดติดต่อทีมงาน':'ส่งไม่สำเร็จ หรือผลการส่งไม่แน่นอน โปรดตรวจสอบก่อนส่งซ้ำ');}
    await interaction.editReply('ส่งข้อความฝากบอกแล้ว');
