@@ -10,8 +10,10 @@ export function messageModal(destination:string,log:string){
   new LabelBuilder().setLabel('ถึงใคร (ไม่บังคับ)').setUserSelectMenuComponent(new UserSelectMenuBuilder().setCustomId('recipient').setRequired(false).setMaxValues(1))
  );
 }
-export function publicMessage(message:string,alias:string,reference:string,recipient?:string){
- return {content:recipient?`ถึง: <@${recipient}>`:undefined,embeds:[new EmbedBuilder().setTitle('ข้อความฝากบอก').setDescription(message).addFields({name:'จาก',value:alias || 'ไม่ระบุนามแฝง'}).setFooter({text:`รหัส ${reference}`})],allowedMentions:recipient?{parse:[] as [],users:[recipient]}:{parse:[] as []}};
+export function publicMessage(message:string,alias:string,reference:string,recipient?:string,avatar?:string){
+ const embed=new EmbedBuilder().setTitle('ข้อความฝากบอก').setDescription(message).addFields({name:'จาก',value:alias || 'ไม่ระบุนามแฝง'}).setFooter({text:`รหัส ${reference}`});
+ if(recipient && avatar)embed.setThumbnail(avatar);
+ return {content:recipient?`ถึง: <@${recipient}>`:undefined,embeds:[embed],allowedMentions:recipient?{parse:[] as [],users:[recipient]}:{parse:[] as []}};
 }
 export async function deliverMessage(log:()=>Promise<void>,publish:()=>Promise<string>,link:(url:string)=>Promise<void>){
  await log();const url=await publish();await link(url);

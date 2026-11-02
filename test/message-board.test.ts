@@ -22,6 +22,11 @@ test('form permits an optional recipient and mentions only that recipient',()=>{
  assert.deepEqual(post.allowedMentions,{parse:[],users:['123456789012345678']});
  assert.equal(publicMessage('hello','','id').content,undefined);
 });
+test('shows the selected recipient avatar and omits it when no recipient is selected',()=>{
+ const avatar='https://cdn.discordapp.com/embed/avatars/0.png';
+ assert.equal(publicMessage('hello','','id','123456789012345678',avatar).embeds[0].toJSON().thumbnail?.url,avatar);
+ assert.equal(publicMessage('hello','','id').embeds[0].toJSON().thumbnail,undefined);
+});
 test('publishes only after log succeeds and links the log to the message',async()=>{
  const events:string[]=[];
  await assert.rejects(deliverMessage(async()=>{events.push('log');throw Error('no permission');},async()=>{events.push('post');return 'url';},async()=>{}));
