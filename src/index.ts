@@ -13,7 +13,9 @@ import { KeyLock } from './role-lock.js';
 import { roleResolutionMode } from './operation-resolution.js';
 const token=process.env.DISCORD_TOKEN;if(!token) throw new Error('Set DISCORD_TOKEN');
 const databaseUrl=process.env.DATABASE_URL;if(!databaseUrl)throw new Error('Set DATABASE_URL');
+console.log('Connecting to database');
 const connection=await connectDatabase(databaseUrl,()=>{console.error('Database connection lost; stopping bot');process.exit(1);});const db=connection.store;
+console.log('Database connected and migration verified');
 const proxyAgent=configureProxy(process.env.HTTPS_PROXY ?? process.env.https_proxy);
 const { Client, GatewayIntentBits, Events, PermissionFlagsBits, ChannelType } = await import('discord.js');
 const { embed } = await import('./embed.js');
@@ -38,7 +40,7 @@ async function reportUncertainOperations(){if(reviewingOperations)return;reviewi
  if(op.status==='review')continue;const username=await accountUsername(null,op.user_id,id=>client.users.fetch(id));const sent=await log(guild,'manual_moderation',{user:`<@${op.user_id}>`,username,moderator:`<@${op.moderator_id}>`,action:'ต้องตรวจสอบการลงโทษ '+op.kind+' | รหัส '+op.id,reason:`${op.reason}${op.role_id ? ` | ยศ: <@&${op.role_id}>` : ''} — ผลลัพธ์ไม่แน่นอน โปรดตรวจสอบ Discord ก่อนทำซ้ำ`,started:time(op.created_at),expires:op.expires_at===null?'ไม่มี':time(op.expires_at)});if(sent)await db.markOperationForReview(op.id);}catch(e){console.error(`Pending operation reporting failed:`,e);}}}finally{reviewingOperations=false;}}
 client.on(Events.GuildAuditLogEntryCreate,async (entry,guild)=>{try{if(entry.executorId===client.user?.id || !entry.targetId)return;const info=classifyAudit(entry.action,entry.changes,entry.createdTimestamp);if(!info)return;if(await db.recordAudit(entry.id,guild.id,entry.targetId,info.kind,entry.executorId ?? '',entry.reason ?? 'ไม่ได้ระบุเหตุผล',entry.createdTimestamp,info.expires))void deliverAudits();}catch(e){console.error('Audit event failed:',e);}});
 const port=Number(process.env.PORT ?? 3000);if(!Number.isInteger(port)||port<1||port>65535)throw new Error('Invalid PORT');
-const health=createHealthServer(async()=>client.isReady() && await connection.check());health.listen(port,'0.0.0.0');
+const health=createHealthServer(async()=>client.isReady() && await connection.check());health.listen(port,'0.0.0.0',()=>console.log('Health server listening; waiting for Discord readiness'));
 for(const signal of ['SIGTERM','SIGINT'] as const)process.once(signal,()=>{health.close();client.destroy();void connection.close().finally(()=>process.exit(0));});
 client.once(Events.ClientReady,()=>{console.log('Bot connected');for(const guild of client.guilds.cache.values())if(!guild.members.me?.permissions.has(PermissionFlagsBits.ViewAuditLog))console.warn(`Missing View Audit Log permission in guild ${guild.id}`);void runExpiry();void deliverAudits();void reportUncertainOperations();setInterval(()=>{void runExpiry();void deliverAudits();void reportUncertainOperations();},30_000);});
 client.on(Events.GuildMemberAdd,async member=>{try{for(const p of await db.active(member.guild.id,member.id,Date.now())){await roleLocks.run(roleKey(member.guild.id,member.id,p.role_id),async()=>{const active=(await db.active(member.guild.id,member.id,Date.now())).some(current=>current.id===p.id);if(!active)return;let status='คืนยศสำเร็จ';try{await member.roles.add(p.role_id,'คืนยศโทษที่ยังมีผล');}catch(e){status='คืนยศไม่สำเร็จ: ตรวจสิทธิ์และลำดับยศ';console.error(status,e);}try{await send(member.guild,(await db.config(member.guild.id)).log_channel,'rejoin',{...values(p,member.user.username),reason:`${p.reason}\n${status}`});}catch(e){console.error('Rejoin notification failed:',e);}});}}catch(e){console.error('Rejoin handling failed:',e);}});
@@ -132,4 +134,7 @@ client.on(Events.InteractionCreate,async interaction=>{if(!interaction.isChatInp
 
  if(name==='เตะ'){if(!target.kickable)throw new Error('บอทไม่มีสิทธิ์เตะสมาชิกนี้');await db.beginOperation(i.id,g.id,user.id,i.user.id,'kick',reason,Date.now(),null);activeOperations.add(i.id);actionAttempted=true;await target.kick(reason);}else if(name==='แบน'){if(!target.bannable)throw new Error('บอทไม่มีสิทธิ์แบนสมาชิกนี้');await db.beginOperation(i.id,g.id,user.id,i.user.id,'ban',reason,Date.now(),null);activeOperations.add(i.id);actionAttempted=true;await target.ban({reason});}else throw new Error('คำสั่งไม่รู้จัก');await db.completeOperation(i.id);v.role=name;v.expires=name==='เตะ'?'ไม่มี':'ถาวร';const sent=await log(g,'punishment',v);await i.editReply(sent?`${name}แล้ว`:`${name}แล้ว แต่ส่ง Log ไม่สำเร็จ`);
  }catch(e){console.error('Command failed:',e);await i.editReply(actionAttempted?'ผลการดำเนินการไม่แน่นอน โปรดตรวจสอบ Discord และประวัติก่อนทำซ้ำ':`เกิดข้อผิดพลาด: ${e instanceof Error?e.message:'ไม่ทราบสาเหตุ'}`);}finally{activeOperations.delete(i.id);}});
+console.log('Connecting to Discord');
+const discordWait=setTimeout(()=>{if(!client.isReady())console.warn('Still waiting for Discord to become ready');},30_000);discordWait.unref();
 await client.login(token);
+console.log('Discord login request completed; waiting for gateway readiness');
