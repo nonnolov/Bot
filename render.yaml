@@ -13,5 +13,7 @@ services:
         sync: false
       - key: DATABASE_URL
         sync: false
+      - key: SUPABASE_CA_CERT
+        sync: false
       - key: DISCORD_GUILD_ID
         sync: false

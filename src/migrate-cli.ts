@@ -4,6 +4,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {migrateSnapshot} from './migrate.js';
 import {secureDatabaseUrl} from './database-url.js';
+import {databaseTlsOptions} from './database-tls.js';
 import pg from 'pg';
 const source=process.env.SQLITE_PATH ?? './data/moderation.sqlite';
 if(!process.argv.includes('--writer-stopped'))throw new Error('Stop the old bot, then pass --writer-stopped');
@@ -11,7 +12,7 @@ if(!existsSync(source))throw new Error('SQLite source file not found');
 if(!process.env.DATABASE_URL)throw new Error('Set DATABASE_URL');
 const secureUrl=secureDatabaseUrl(process.env.DATABASE_URL);
 const temp=mkdtempSync(join(tmpdir(),'discord-snapshot-'));const snapshot=join(temp,'snapshot.sqlite');
-let input:DatabaseSync|undefined;const client=new pg.Client({connectionString:secureUrl,ssl:{rejectUnauthorized:true},connectionTimeoutMillis:15000});
+let input:DatabaseSync|undefined;const client=new pg.Client({connectionString:secureUrl,ssl:databaseTlsOptions(process.env.SUPABASE_CA_CERT),connectionTimeoutMillis:15000});
 try{
  const sourceDb=new DatabaseSync(source,{readOnly:true});try{await backup(sourceDb,snapshot);}finally{sourceDb.close();}
  input=new DatabaseSync(snapshot,{readOnly:true});await client.connect();
