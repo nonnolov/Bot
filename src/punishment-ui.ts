@@ -1,6 +1,6 @@
 import { ActionRowBuilder, EmbedBuilder, LabelBuilder, ModalBuilder, StringSelectMenuBuilder, TextInputBuilder, TextInputStyle } from 'discord.js';
-export function actionPicker(target:string,actor:string){
- const action=new StringSelectMenuBuilder().setCustomId(`punish-action:${target}:${actor}`).setPlaceholder('เลือกประเภทการลงโทษ').addOptions([{label:'ยศลงโทษ',value:'role'},{label:'หมดเวลาผู้ใช้',value:'timeout'},{label:'เตะ',value:'kick'},{label:'แบน',value:'ban'}]);
+export function actionPicker(target:string,actor:string,context=""){
+ const action=new StringSelectMenuBuilder().setCustomId(`punish-action:${target}:${actor}:${context}`).setPlaceholder('เลือกประเภทการลงโทษ').addOptions([{label:'ยศลงโทษ',value:'role'},{label:'หมดเวลาผู้ใช้',value:'timeout'},{label:'เตะ',value:'kick'},{label:'แบน',value:'ban'}]);
  return {embeds:[new EmbedBuilder().setTitle('เลือกประเภทการลงโทษ').setDescription(`สมาชิก: <@${target}>`).setColor(0xff0000)],components:[new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(action)]};
 }
 export function punishmentModal(target:string,actor:string,action:string,roles:{id:string;name:string}[]){

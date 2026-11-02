@@ -1,4 +1,4 @@
-import {ChannelSelectMenuBuilder,ChannelType,LabelBuilder,ModalBuilder,TextInputBuilder,TextInputStyle} from 'discord.js';
+import {ActionRowBuilder,ButtonBuilder,ButtonStyle,ChannelSelectMenuBuilder,ChannelType,LabelBuilder,ModalBuilder,TextInputBuilder,TextInputStyle} from 'discord.js';
 export function summonsModal(target:string,actor:string){
  return new ModalBuilder().setCustomId(`summons-submit:${target}:${actor}`).setTitle('รายละเอียดหมายเรียก').addLabelComponents(
   new LabelBuilder().setLabel('รายละเอียดหมายเรียก').setDescription('ระบุเหตุผลและรายละเอียดหมายเรียก').setTextInputComponent(new TextInputBuilder().setCustomId('details').setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(800)),
@@ -7,3 +7,5 @@ export function summonsModal(target:string,actor:string){
   new LabelBuilder().setLabel('จะลงโทษ').setDescription('ระบุบทลงโทษหากไม่มาตามหมายเรียก').setTextInputComponent(new TextInputBuilder().setCustomId('consequence').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(200))
  );
 }
+
+export function summonsButton(target:string,actor:string){return {content:'กดปุ่มเพื่อกรอกรายละเอียดหมายเรียก',components:[new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId(`summons-open:${target}:${actor}`).setLabel('กรอกหมายเรียก').setStyle(ButtonStyle.Primary))]};}

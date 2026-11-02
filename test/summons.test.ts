@@ -14,3 +14,9 @@ test('summons embed renders the form values',()=>{
  assert.ok(data.description?.includes('<#789>'));assert.ok(data.description?.includes('10 นาที'));assert.ok(data.description?.includes('ใบเหลือง'));
  assert.equal(data.color,15548997);
 });
+test('summons preparation button preserves target and requester',async()=>{
+ const {summonsButton}=await import('../src/summons-ui.js');
+ const button=summonsButton('123','456').components[0].toJSON().components[0];
+ if(!('custom_id' in button))throw new Error('expected interactive button');
+ assert.equal(button.custom_id,'summons-open:123:456');
+});
