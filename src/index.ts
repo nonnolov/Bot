@@ -13,6 +13,7 @@ import { KeyLock } from './role-lock.js';
 import { roleResolutionMode } from './operation-resolution.js';
 import {createGuildRegistrar, registerGuildCommands} from './auto-register.js';
 import {commands} from './commands.js';
+import {messagePanel,messageModal,publicMessage,deliverMessage} from './message-board.js';
 const token=process.env.DISCORD_TOKEN;if(!token) throw new Error('Set DISCORD_TOKEN');
 const databaseUrl=process.env.DATABASE_URL;if(!databaseUrl)throw new Error('Set DATABASE_URL');
 console.log('Connecting to database');
@@ -52,6 +53,31 @@ client.on(Events.GuildMemberAdd,async member=>{try{for(const p of await db.activ
 const pendingForms=new Map<string,{guild:string;actor:string;target:string;roles:{id:string;name:string}[]}>();
 client.on(Events.InteractionCreate,async interaction=>{
  if (!interaction.inCachedGuild()) return;
+ if(interaction.isButton() && interaction.customId.startsWith('message-open:')){
+  const [,destination,logChannel]=interaction.customId.split(':');
+  if(!/^\d{17,20}$/.test(destination??'')||!/^\d{17,20}$/.test(logChannel??'')){await interaction.reply({content:'แผงฝากบอกไม่ถูกต้อง',ephemeral:true});return;}
+  await interaction.showModal(messageModal(destination,logChannel));return;
+ }
+ if(interaction.isModalSubmit() && interaction.customId.startsWith('message-submit:')){
+  await interaction.deferReply({ephemeral:true});
+  try{
+   const [,destinationId,logId]=interaction.customId.split(':');
+   if(!/^\d{17,20}$/.test(destinationId??'')||!/^\d{17,20}$/.test(logId??'')||destinationId===logId)throw new Error('การตั้งค่าห้องไม่ถูกต้อง');
+   const message=interaction.fields.getTextInputValue('message').trim();const alias=interaction.fields.getTextInputValue('alias').trim();
+   if(!message)throw new Error('กรุณากรอกข้อความ');
+   const destination=await interaction.guild.channels.fetch(destinationId);const logChannel=await interaction.guild.channels.fetch(logId);
+   if(!destination||destination.type!==ChannelType.GuildText||!logChannel||logChannel.type!==ChannelType.GuildText)throw new Error('ไม่พบห้องฝากบอกหรือห้องทีมงาน');
+   if(logChannel.permissionsFor(interaction.guild.roles.everyone)?.has(PermissionFlagsBits.ViewChannel)!==false)throw new Error('ห้องทีมงานต้องไม่เปิดให้ @everyone มองเห็น');
+   let logMessage:Awaited<ReturnType<typeof logChannel.send>>|undefined;let published=false;
+   try{
+    await deliverMessage(async()=>{logMessage=await logChannel.send({content:`ผู้ส่ง: ${interaction.user.id}\nรหัส: ${interaction.id}`,embeds:publicMessage(message,alias,interaction.id).embeds,allowedMentions:{parse:[]}});},
+     async()=>{const sent=await destination.send(publicMessage(message,alias,interaction.id));published=true;return sent.url;},
+     async url=>{await logMessage!.edit({content:`ผู้ส่ง: ${interaction.user.id}\nรหัส: ${interaction.id}\nข้อความ: ${url}`,allowedMentions:{parse:[]}});});
+   }catch{throw new Error(published?'ส่งข้อความแล้ว แต่ปรับปรุง Log ไม่สำเร็จ โปรดติดต่อทีมงาน':'ส่งไม่สำเร็จ หรือผลการส่งไม่แน่นอน โปรดตรวจสอบก่อนส่งซ้ำ');}
+   await interaction.editReply('ส่งข้อความฝากบอกแล้ว');
+  }catch(error){await interaction.editReply(`เกิดข้อผิดพลาด: ${error instanceof Error?error.message:'ไม่ทราบสาเหตุ'}`);}
+  return;
+ }
  if(interaction.isButton() && interaction.customId.startsWith('summons-open:')){try{const [,target,actor]=interaction.customId.split(':');if(interaction.user.id!==actor||!interaction.memberPermissions.has(PermissionFlagsBits.ModerateMembers))throw new Error('ไม่มีสิทธิ์ใช้แบบฟอร์มนี้');await interaction.showModal(summonsModal(target,actor));}catch(e){if(!interaction.replied&&!interaction.deferred)await interaction.reply({content:`เกิดข้อผิดพลาด: ${e instanceof Error?e.message:'ไม่ทราบสาเหตุ'}`,ephemeral:true});}return;}
  if((interaction.isStringSelectMenu()||interaction.isButton()) && interaction.customId.startsWith('staff:')){
   try {
@@ -124,6 +150,15 @@ client.on(Events.InteractionCreate,async interaction=>{if(!interaction.isChatInp
  if(i.commandName==='เรียก'){await i.deferReply({ephemeral:true});try{await checkStaff(i.member);if(!i.memberPermissions.has(PermissionFlagsBits.ModerateMembers))throw new Error('ไม่มีสิทธิ์จัดการสมาชิก');const user=i.options.getUser('ผู้ใช้',true);await i.editReply(summonsButton(user.id,i.user.id));}catch(e){console.error('Summons form failed:',e);await i.editReply(`เกิดข้อผิดพลาด: ${e instanceof Error?e.message:'ไม่ทราบสาเหตุ'}`);}return;}
  if(i.commandName==='ลงโทษ') {await i.deferReply({ephemeral:true});try {await checkStaff(i.member);const user=i.options.getUser('ผู้ใช้',true);const roles=(await db.config(i.guild.id)).roles.flatMap(id=>{const role=i.guild.roles.cache.get(id);return role?[{id:role.id,name:role.name}]:[]});const context=i.id;pendingForms.set(context,{guild:i.guild.id,actor:i.user.id,target:user.id,roles});setTimeout(()=>pendingForms.delete(context),15*60_000).unref();await i.editReply({...actionPicker(user.id,i.user.id,context),allowedMentions:{parse:[]}});}catch(e){console.error('Form failed:',e);await i.editReply(`เกิดข้อผิดพลาด: ${e instanceof Error?e.message:'ไม่ทราบสาเหตุ'}`);}return;}
  await i.deferReply({ephemeral:true});let actionAttempted=false;try{const g=i.guild;const actor=await g.members.fetch(i.user.id);const config=await db.config(g.id);const name=i.commandName;
+ if(name==='ตั้งค่าฝากบอก'){
+  if(!actor.permissions.has(PermissionFlagsBits.Administrator))throw new Error('ต้องมีสิทธิ์ Administrator');
+  const panelId=i.options.getChannel('ห้องปุ่ม',true).id;const destinationId=i.options.getChannel('ห้องข้อความ',true).id;const logId=i.options.getChannel('ห้องทีมงาน',true).id;
+  if(logId===panelId||logId===destinationId)throw new Error('ห้องทีมงานต้องแยกจากห้องปุ่มและห้องข้อความ');
+  const panel=await g.channels.fetch(panelId);const destination=await g.channels.fetch(destinationId);const logChannel=await g.channels.fetch(logId);
+  if(!panel||panel.type!==ChannelType.GuildText||!destination||destination.type!==ChannelType.GuildText||!logChannel||logChannel.type!==ChannelType.GuildText)throw new Error('กรุณาเลือกห้องข้อความในเซิร์ฟเวอร์นี้');
+  if(logChannel.permissionsFor(g.roles.everyone)?.has(PermissionFlagsBits.ViewChannel)!==false)throw new Error('ห้องทีมงานต้องไม่เปิดให้ @everyone มองเห็น');
+  await panel.send(messagePanel(destinationId,logId));await i.editReply('สร้างแผงฝากบอกแล้ว');return;
+ }
  if(name==='ตั้งยศทีมงาน'||name==='ลบยศทีมงาน'){if(!actor.permissions.has(PermissionFlagsBits.Administrator))throw new Error('ต้องมีสิทธิ์ Administrator');const mode=name==='ตั้งยศทีมงาน'?'add':'remove';await i.editReply({...staffPicker(mode,i.user.id,0,await staffChoices(g,mode)),allowedMentions:{parse:[]}});return;}
  if(name==='รายการค้าง'){if(!actor.permissions.has(PermissionFlagsBits.Administrator))throw new Error('ต้องมีสิทธิ์ Administrator');const rows=(await db.pendingOperations()).filter(op=>op.guild_id===g.id);const content=rows.slice(0,10).map(op=>`รหัส: ${op.id} | ผู้ใช้: ${op.user_id} | ประเภท: ${op.kind} | ยศ: ${op.role_id ?? '-'} | เวลา: ${time(op.created_at)} | สิ้นสุด: ${op.expires_at===null?'ถาวร':time(op.expires_at)}`).join('\n');await i.editReply({content:content||'ไม่มีรายการค้าง',allowedMentions:{parse:[]}});return;}
  if(name==='จัดการรายการค้าง'){if(!actor.permissions.has(PermissionFlagsBits.Administrator))throw new Error('ต้องมีสิทธิ์ Administrator');const id=i.options.getString('รหัส',true);const decision=i.options.getString('ผล',true);const op=await db.operation(id,g.id);if(!op)throw new Error('ไม่พบรายการค้าง');if(activeOperations.has(id)||op.created_at>Date.now()-120_000)throw new Error('รายการยังอยู่ระหว่างดำเนินการ กรุณารออย่างน้อย 2 นาที');let resolvedHistorical=false;const resolve=async()=>{const current=await db.operation(id,g.id);if(!current)throw new Error('รายการถูกจัดการแล้ว');if(decision==='confirm'){let historical=false;if(current.kind==='role'&&current.role_id){let member:GuildMember|null;try{member=await g.members.fetch({user:current.user_id,force:true});}catch(e:unknown){if((e as {code?:number}).code===10007)member=null;else throw e;}historical=roleResolutionMode(current.expires_at,Date.now(),member?member.roles.cache.has(current.role_id):null)==='history';resolvedHistorical=historical;}await db.completeOperation(id,historical);}else if(decision==='cancel')await db.cancelOperation(id);else throw new Error('ผลการตรวจสอบไม่ถูกต้อง');};if(op.kind==='role'&&op.role_id)await roleLocks.run(roleKey(g.id,op.user_id,op.role_id),resolve);else if(op.kind==='ban')await banLocks.run(id,resolve);else await resolve();if(resolvedHistorical){const username=await accountUsername(null,op.user_id,user=>client.users.fetch(user));const sent=await log(g,'manual_moderation',{user:`<@${op.user_id}>`,username,moderator:`<@${actor.id}>`,action:'บันทึกโทษหมดอายุย้อนหลัง',reason:`รายการ ${id} ถูกบันทึกย้อนหลัง บอทไม่ได้ถอดยศ <@&${op.role_id}> กรุณาตรวจสอบและถอดยศด้วยตนเองหากยังค้างอยู่`,started:time(Date.now()),expires:'ไม่มี'});await i.editReply(`บันทึกย้อนหลังแล้ว บอทไม่ได้ถอดยศ กรุณาตรวจสอบและถอดยศด้วยตนเองหากยังค้างอยู่${sent?'':' (ส่ง Log ไม่สำเร็จ)'}`);}else await i.editReply(decision==='confirm'?'บันทึกว่าดำเนินการแล้ว':'ยกเลิกรายการค้างแล้ว');return;}

@@ -1,0 +1,23 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {messagePanel, messageModal, publicMessage, deliverMessage} from '../src/message-board.js';
+test('panel and form do not contain sender identity and survive restarts',()=>{
+ const panel=messagePanel('123','456'); const json=JSON.stringify(panel);
+ assert.match(json,/message-open:123:456/);
+ assert.match(JSON.stringify(messageModal('123','456').toJSON()),/message-submit:123:456/);
+ assert.ok(!json.includes('user-id'));
+});
+test('public message hides sender and disables mentions',()=>{
+ const post=publicMessage('hello @everyone','', 'request-id');
+ const json=JSON.stringify(post);
+ assert.ok(json.includes('ไม่ระบุนามแฝง'));
+ assert.deepEqual(post.allowedMentions,{parse:[]});
+ assert.ok(!json.includes('sender-id'));
+});
+test('publishes only after log succeeds and links the log to the message',async()=>{
+ const events:string[]=[];
+ await assert.rejects(deliverMessage(async()=>{events.push('log');throw Error('no permission');},async()=>{events.push('post');return 'url';},async()=>{}));
+ assert.deepEqual(events,['log']);events.length=0;
+ await deliverMessage(async()=>{events.push('log');},async()=>{events.push('post');return 'url';},async url=>{events.push(url);});
+ assert.deepEqual(events,['log','post','url']);
+});

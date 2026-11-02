@@ -1,6 +1,10 @@
 import { SlashCommandBuilder, PermissionFlagsBits, ChannelType } from 'discord.js';
 const base=(name:string,description:string,permission:bigint|null)=>new SlashCommandBuilder().setName(name).setDescription(description).setDefaultMemberPermissions(permission).setDMPermission(false);
 export const commands=[
+ base('ตั้งค่าฝากบอก','สร้างแผงฝากบอกและเลือกห้อง',PermissionFlagsBits.Administrator)
+  .addChannelOption(x=>x.setName('ห้องปุ่ม').setDescription('ห้องสำหรับแผงปุ่ม').addChannelTypes(ChannelType.GuildText).setRequired(true))
+  .addChannelOption(x=>x.setName('ห้องข้อความ').setDescription('ห้องแสดงข้อความฝากบอก').addChannelTypes(ChannelType.GuildText).setRequired(true))
+  .addChannelOption(x=>x.setName('ห้องทีมงาน').setDescription('ห้อง Log ผู้ฝากบอก').addChannelTypes(ChannelType.GuildText).setRequired(true)),
  base('ตั้งค่า','ตั้งค่าห้องแจ้งเตือน',PermissionFlagsBits.Administrator).addChannelOption(x=>x.setName('ห้องล็อก').setDescription('ห้อง Log').addChannelTypes(ChannelType.GuildText).setRequired(true)),
  base('ตั้งยศลงโทษ','เพิ่มยศที่อนุญาตให้ลงโทษ',PermissionFlagsBits.Administrator).addRoleOption(x=>x.setName('ยศ').setDescription('ยศลงโทษ').setRequired(true)),
  ...(['ตั้งยศทีมงาน','ลบยศทีมงาน'] as const).map(name=>base(name,'จัดการยศทีมงานที่ใช้บอทได้',PermissionFlagsBits.Administrator)),
