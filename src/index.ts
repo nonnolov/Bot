@@ -11,6 +11,8 @@ import { validatePunishment } from './action-validation.js';
 import { hasStaffRole } from './staff-access.js';
 import { KeyLock } from './role-lock.js';
 import { roleResolutionMode } from './operation-resolution.js';
+import {createGuildRegistrar, registerGuildCommands} from './auto-register.js';
+import {commands} from './commands.js';
 const token=process.env.DISCORD_TOKEN;if(!token) throw new Error('Set DISCORD_TOKEN');
 const databaseUrl=process.env.DATABASE_URL;if(!databaseUrl)throw new Error('Set DATABASE_URL');
 console.log('Connecting to database');
@@ -23,6 +25,9 @@ const { punishmentModal, actionPicker } = await import('./punishment-ui.js');
 const { summonsModal, summonsButton } = await import('./summons-ui.js');
 const { eligibleStaffRole, staffPicker } = await import('./staff-ui.js');
 const client=new Client({rest:proxyAgent?{agent:proxyAgent}:{},intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMembers,GatewayIntentBits.GuildModeration]});
+const registerGuild=createGuildRegistrar(async id=>{if(!client.user)throw new Error('Discord client is not ready');await registerGuildCommands(client.rest,client.user.id,id,commands.map(command=>command.toJSON()));console.log(`Commands registered for guild ${id}`);});
+function registerGuildSafely(id:string){void registerGuild(id).catch(error=>console.error(`Command registration failed for guild ${id}:`,error));}
+client.on(Events.GuildCreate,guild=>registerGuildSafely(guild.id));
 const values=(p:Punishment,username:string)=>({username,user:`<@${p.user_id}>`,role:`<@&${p.role_id}>`,moderator:`<@${p.moderator_id}>`,reason:p.reason,...punishmentTimes(p)});
 async function send(guild:Guild,channelId:string|null,kind:string,v:Record<string,string>,mention?:string){if(!channelId) throw new Error('ยังไม่ได้ตั้งห้องแจ้งเตือน');const channel=await guild.channels.fetch(channelId);if(!channel?.isTextBased() || !('send' in channel))throw new Error('ไม่พบห้องแจ้งเตือน');await channel.send({embeds:[embed(kind,v)],allowedMentions:{parse:[],users:mention?[mention]:[]}});}
 async function log(g:Guild,kind:string,v:Record<string,string>){try{await send(g,kind==='expired'?await db.expiryChannel(g.id):(await db.config(g.id)).log_channel,kind,v);}catch(e){console.error('Log failed:',e);return false;}return true;}
@@ -42,7 +47,7 @@ client.on(Events.GuildAuditLogEntryCreate,async (entry,guild)=>{try{if(entry.exe
 const port=Number(process.env.PORT ?? 3000);if(!Number.isInteger(port)||port<1||port>65535)throw new Error('Invalid PORT');
 const health=createHealthServer(async()=>client.isReady() && await connection.check());health.listen(port,'0.0.0.0',()=>console.log('Health server listening; waiting for Discord readiness'));
 for(const signal of ['SIGTERM','SIGINT'] as const)process.once(signal,()=>{health.close();client.destroy();void connection.close().finally(()=>process.exit(0));});
-client.once(Events.ClientReady,()=>{console.log('Bot connected');for(const guild of client.guilds.cache.values())if(!guild.members.me?.permissions.has(PermissionFlagsBits.ViewAuditLog))console.warn(`Missing View Audit Log permission in guild ${guild.id}`);void runExpiry();void deliverAudits();void reportUncertainOperations();setInterval(()=>{void runExpiry();void deliverAudits();void reportUncertainOperations();},30_000);});
+client.once(Events.ClientReady,()=>{console.log('Bot connected');for(const guild of client.guilds.cache.values()){registerGuildSafely(guild.id);if(!guild.members.me?.permissions.has(PermissionFlagsBits.ViewAuditLog))console.warn(`Missing View Audit Log permission in guild ${guild.id}`);}void runExpiry();void deliverAudits();void reportUncertainOperations();setInterval(()=>{void runExpiry();void deliverAudits();void reportUncertainOperations();},30_000);});
 client.on(Events.GuildMemberAdd,async member=>{try{for(const p of await db.active(member.guild.id,member.id,Date.now())){await roleLocks.run(roleKey(member.guild.id,member.id,p.role_id),async()=>{const active=(await db.active(member.guild.id,member.id,Date.now())).some(current=>current.id===p.id);if(!active)return;let status='คืนยศสำเร็จ';try{await member.roles.add(p.role_id,'คืนยศโทษที่ยังมีผล');}catch(e){status='คืนยศไม่สำเร็จ: ตรวจสิทธิ์และลำดับยศ';console.error(status,e);}try{await send(member.guild,(await db.config(member.guild.id)).log_channel,'rejoin',{...values(p,member.user.username),reason:`${p.reason}\n${status}`});}catch(e){console.error('Rejoin notification failed:',e);}});}}catch(e){console.error('Rejoin handling failed:',e);}});
 const pendingForms=new Map<string,{guild:string;actor:string;target:string;roles:{id:string;name:string}[]}>();
 client.on(Events.InteractionCreate,async interaction=>{
