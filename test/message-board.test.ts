@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {messagePanel, messageModal, publicMessage, deliverMessage} from '../src/message-board.js';
+import {messagePanel, messageModal, publicMessage, deliverMessage, validateMessageRecipient} from '../src/message-board.js';
 test('panel and form do not contain sender identity and survive restarts',()=>{
  const panel=messagePanel('123','456'); const json=JSON.stringify(panel);
  assert.match(json,/message-open:123:456/);
@@ -36,6 +36,11 @@ test('shows the selected recipient avatar and omits it when no recipient is sele
  const avatar='https://cdn.discordapp.com/embed/avatars/0.png';
  assert.equal(publicMessage('hello','','id','123456789012345678',avatar).embeds[0].toJSON().thumbnail?.url,avatar);
  assert.equal(publicMessage('hello','','id').embeds[0].toJSON().thumbnail,undefined);
+});
+test('rejects bot recipients and accepts people or no recipient',()=>{
+ assert.throws(()=>validateMessageRecipient({bot:true}),/บอท/);
+ assert.doesNotThrow(()=>validateMessageRecipient({bot:false}));
+ assert.doesNotThrow(()=>validateMessageRecipient(undefined));
 });
 test('publishes only after log succeeds and links the log to the message',async()=>{
  const events:string[]=[];

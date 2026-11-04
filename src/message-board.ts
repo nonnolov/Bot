@@ -1,5 +1,8 @@
 import {ActionRowBuilder,ButtonBuilder,ButtonStyle,EmbedBuilder,LabelBuilder,ModalBuilder,TextInputBuilder,TextInputStyle,UserSelectMenuBuilder} from 'discord.js';
 
+export function validateMessageRecipient(recipient:{bot:boolean}|undefined){
+ if(recipient?.bot)throw new Error('ไม่สามารถฝากบอกถึงบอทได้ กรุณาเลือกสมาชิก');
+}
 export function messagePanel(destination:string,log:string){
  return {embeds:[new EmbedBuilder().setTitle('ฝากบอก').setDescription('กดปุ่มด้านล่างเพื่อฝากข้อความ')],components:[new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId(`message-open:${destination}:${log}`).setLabel('ฝากบอก').setStyle(ButtonStyle.Primary))],allowedMentions:{parse:[] as []}};
 }

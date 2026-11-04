@@ -13,7 +13,7 @@ import { KeyLock } from './role-lock.js';
 import { roleResolutionMode } from './operation-resolution.js';
 import {createGuildRegistrar, registerGuildCommands} from './auto-register.js';
 import {commands} from './commands.js';
-import {messagePanel,messageModal,publicMessage,deliverMessage} from './message-board.js';
+import {messagePanel,messageModal,publicMessage,deliverMessage,validateMessageRecipient} from './message-board.js';
 import {punishmentDurationSuffix} from './duration.js';
 const token=process.env.DISCORD_TOKEN;if(!token) throw new Error('Set DISCORD_TOKEN');
 const databaseUrl=process.env.DATABASE_URL;if(!databaseUrl)throw new Error('Set DATABASE_URL');
@@ -66,6 +66,7 @@ client.on(Events.InteractionCreate,async interaction=>{
    if(!/^\d{17,20}$/.test(destinationId??'')||!/^\d{17,20}$/.test(logId??'')||destinationId===logId)throw new Error('การตั้งค่าห้องไม่ถูกต้อง');
    const message=interaction.fields.getTextInputValue('message').trim();const alias=interaction.fields.getTextInputValue('alias').trim();
    const recipient=interaction.fields.fields.has('recipient')?interaction.fields.getSelectedUsers('recipient')?.first():undefined;
+   validateMessageRecipient(recipient);
    if(!message)throw new Error('กรุณากรอกข้อความ');
    const destination=await interaction.guild.channels.fetch(destinationId);const logChannel=await interaction.guild.channels.fetch(logId);
    if(!destination||destination.type!==ChannelType.GuildText||!logChannel||logChannel.type!==ChannelType.GuildText)throw new Error('ไม่พบห้องฝากบอกหรือห้องทีมงาน');
