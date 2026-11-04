@@ -16,8 +16,10 @@ test('summons embed renders the form values',()=>{
  assert.ok(data.description?.includes('<#789>'));assert.ok(data.description?.includes('10 นาที'));assert.ok(data.description?.includes('ใบเหลือง'));
  assert.equal(data.color,15548997);
  assert.ok(data.description?.includes('หากไม่มาตามกำหนด: **ใบเหลือง**'));
- assert.ok(data.description?.includes('วันที่หมายเรียก : 15 พฤศจิกายน 2566 เวลา 05:13 น.'));
+ assert.ok(data.description?.includes('🗓️ วันที่หมายเรียก: 15 พฤศจิกายน 2566 เวลา 05:13 น.'));
  assert.ok(data.description?.includes('📜 หมายเรียกจาก Admin <:warn:1566472146249719968>'));
+ assert.ok(data.description?.includes('👮 ผู้เรียก: **<@456>**'));
+ assert.ok(data.description?.includes('📍 มาที่ห้อง: **<#789>**'));
 });
 test('summons preparation button preserves target and requester',async()=>{
  const {summonsButton}=await import('../src/summons-ui.js');
