@@ -18,9 +18,16 @@ test('form permits an optional recipient and mentions only that recipient',()=>{
  const form=JSON.stringify(messageModal('123','456').toJSON());
  assert.match(form,/recipient/);
  const post=publicMessage('hello @everyone','alias','request-id','123456789012345678');
- assert.equal(post.content,'ถึง: <@123456789012345678>');
+ assert.equal(post.content,'จดหมายฝากบอกถึง **<@123456789012345678>**');
  assert.deepEqual(post.allowedMentions,{parse:[],users:['123456789012345678']});
- assert.equal(publicMessage('hello','','id').content,undefined);
+ assert.equal(publicMessage('hello','','id').content,'จดหมายฝากบอก');
+});
+test('formats the letter with a white embed and alias underneath the message',()=>{
+ const embed=publicMessage('สวัสดี','เพื่อน','id').embeds[0].toJSON();
+ assert.equal(embed.title,'ข้อความในจดหมาย');
+ assert.equal(embed.description,'\nสวัสดี\n\n**จาก**\nเพื่อน');
+ assert.equal(embed.color,0xffffff);
+ assert.equal(embed.fields,undefined);
 });
 test('shows the selected recipient avatar and omits it when no recipient is selected',()=>{
  const avatar='https://cdn.discordapp.com/embed/avatars/0.png';
