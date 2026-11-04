@@ -14,12 +14,12 @@ test('public message hides sender and disables mentions',()=>{
  assert.deepEqual(post.allowedMentions,{parse:[]});
  assert.ok(!json.includes('sender-id'));
 });
-test('form permits an optional recipient without sending mention notifications',()=>{
+test('form permits an optional recipient and notifies only the selected recipient',()=>{
  const form=JSON.stringify(messageModal('123','456').toJSON());
  assert.match(form,/recipient/);
  const post=publicMessage('hello @everyone','alias','request-id','123456789012345678');
  assert.equal(post.content,'จดหมายฝากบอกถึง **<@123456789012345678>**');
- assert.deepEqual(post.allowedMentions,{parse:[]});
+ assert.deepEqual(post.allowedMentions,{parse:[],users:['123456789012345678']});
  assert.equal(publicMessage('hello','','id').content,'จดหมายฝากบอก');
 });
 test('formats the letter with a pink embed and alias underneath the message',()=>{
