@@ -11,9 +11,9 @@ export function messageModal(destination:string,log:string){
  );
 }
 export function publicMessage(message:string,alias:string,_reference:string,recipient?:string,avatar?:string){
- const embed=new EmbedBuilder().setTitle('ข้อความในจดหมาย').setDescription(`\n${message}\n\n**จาก**\n${alias || 'ไม่ระบุนามแฝง'}`).setColor(0xff8fab);
+ const embed=new EmbedBuilder().setAuthor({name:'มีจดหมายมาถึงคุณ',iconURL:'https://cdn3.emoji.gg/emojis/41672-lovemail.gif'}).setDescription(`${message}\n\n**───────────────────────**\n✍️ **จาก:** ${alias || 'ไม่ระบุนามแฝง'}`).setColor(0xff8fab);
  if(recipient && avatar)embed.setThumbnail(avatar);
- return {content:recipient?`จดหมายฝากบอกถึง **<@${recipient}>**`:'จดหมายฝากบอก',embeds:[embed],allowedMentions:recipient?{parse:[] as [],users:[recipient]}:{parse:[] as []}};
+ return {content:recipient?`จดหมายฝากบอกถึง **<@${recipient}>**`:'จดหมายฝากบอก',embeds:[embed],allowedMentions:{parse:[] as []}};
 }
 export async function deliverMessage(log:()=>Promise<void>,publish:()=>Promise<string>,link:(url:string)=>Promise<void>){
  await log();const url=await publish();await link(url);
