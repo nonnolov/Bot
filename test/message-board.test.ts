@@ -28,6 +28,7 @@ test('formats the letter with a pink embed and alias underneath the message',()=
  assert.equal(embed.description,'\nสวัสดี\n\n**จาก**\nเพื่อน');
  assert.equal(embed.color,0xff8fab);
  assert.equal(embed.fields,undefined);
+ assert.equal(embed.footer,undefined);
 });
 test('shows the selected recipient avatar and omits it when no recipient is selected',()=>{
  const avatar='https://cdn.discordapp.com/embed/avatars/0.png';

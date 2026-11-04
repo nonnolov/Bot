@@ -70,11 +70,12 @@ client.on(Events.InteractionCreate,async interaction=>{
    const destination=await interaction.guild.channels.fetch(destinationId);const logChannel=await interaction.guild.channels.fetch(logId);
    if(!destination||destination.type!==ChannelType.GuildText||!logChannel||logChannel.type!==ChannelType.GuildText)throw new Error('ไม่พบห้องฝากบอกหรือห้องทีมงาน');
    if(logChannel.permissionsFor(interaction.guild.roles.everyone)?.has(PermissionFlagsBits.ViewChannel)!==false)throw new Error('ห้องทีมงานต้องไม่เปิดให้ @everyone มองเห็น');
+   const senderDetails=`ผู้ส่ง: <@${interaction.user.id}> (${interaction.user.username} | ${interaction.user.id})`;
    let logMessage:Awaited<ReturnType<typeof logChannel.send>>|undefined;let published=false;
    try{
-    await deliverMessage(async()=>{logMessage=await logChannel.send({content:`ผู้ส่ง: <@${interaction.user.id}> (${interaction.user.id})\nรหัส: ${interaction.id}`,embeds:publicMessage(message,alias,interaction.id).embeds,allowedMentions:{parse:[]}});},
+    await deliverMessage(async()=>{logMessage=await logChannel.send({content:`${senderDetails}\nรหัส: ${interaction.id}`,embeds:publicMessage(message,alias,interaction.id).embeds,allowedMentions:{parse:[]}});},
      async()=>{const sent=await destination.send(publicMessage(message,alias,interaction.id,recipient?.id,recipient?.displayAvatarURL()));published=true;return sent.url;},
-     async url=>{await logMessage!.edit({content:`ผู้ส่ง: <@${interaction.user.id}> (${interaction.user.id})\nรหัส: ${interaction.id}\nข้อความ: ${url}`,allowedMentions:{parse:[]}});});
+     async url=>{await logMessage!.edit({content:`${senderDetails}\nรหัส: ${interaction.id}\nข้อความ: ${url}`,allowedMentions:{parse:[]}});});
    }catch{throw new Error(published?'ส่งข้อความแล้ว แต่ปรับปรุง Log ไม่สำเร็จ โปรดติดต่อทีมงาน':'ส่งไม่สำเร็จ หรือผลการส่งไม่แน่นอน โปรดตรวจสอบก่อนส่งซ้ำ');}
    await interaction.editReply('ส่งข้อความฝากบอกแล้ว');
   }catch(error){await interaction.editReply(`เกิดข้อผิดพลาด: ${error instanceof Error?error.message:'ไม่ทราบสาเหตุ'}`);}
