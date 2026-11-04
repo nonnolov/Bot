@@ -24,7 +24,7 @@ const proxyAgent=configureProxy(process.env.HTTPS_PROXY ?? process.env.https_pro
 const { Client, GatewayIntentBits, Events, PermissionFlagsBits, ChannelType } = await import('discord.js');
 const { embed } = await import('./embed.js');
 const { punishmentModal, actionPicker } = await import('./punishment-ui.js');
-const { summonsModal, summonsButton } = await import('./summons-ui.js');
+const { summonsModal } = await import('./summons-ui.js');
 const { eligibleStaffRole, staffPicker } = await import('./staff-ui.js');
 const client=new Client({rest:proxyAgent?{agent:proxyAgent}:{},intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMembers,GatewayIntentBits.GuildModeration]});
 const registerGuild=createGuildRegistrar(async id=>{if(!client.user)throw new Error('Discord client is not ready');await registerGuildCommands(client.rest,client.user.id,id,commands.map(command=>command.toJSON()));console.log(`Commands registered for guild ${id}`);});
@@ -151,7 +151,7 @@ client.on(Events.InteractionCreate,async interaction=>{
  }
 });
 client.on(Events.InteractionCreate,async interaction=>{if(!interaction.isChatInputCommand()||!interaction.inCachedGuild())return;const i:ChatInputCommandInteraction<'cached'>=interaction;
- if(i.commandName==='เรียก'){await i.deferReply({ephemeral:true});try{await checkStaff(i.member);if(!i.memberPermissions.has(PermissionFlagsBits.ModerateMembers))throw new Error('ไม่มีสิทธิ์จัดการสมาชิก');const user=i.options.getUser('ผู้ใช้',true);await i.editReply(summonsButton(user.id,i.user.id));}catch(e){console.error('Summons form failed:',e);await i.editReply(`เกิดข้อผิดพลาด: ${e instanceof Error?e.message:'ไม่ทราบสาเหตุ'}`);}return;}
+ if(i.commandName==='เรียก'){try{if(!i.memberPermissions.has(PermissionFlagsBits.ModerateMembers))throw new Error('ไม่มีสิทธิ์จัดการสมาชิก');const user=i.options.getUser('ผู้ใช้',true);await i.showModal(summonsModal(user.id,i.user.id));}catch(e){console.error('Summons form failed:',e);if(!i.replied&&!i.deferred)await i.reply({content:`เกิดข้อผิดพลาด: ${e instanceof Error?e.message:'ไม่ทราบสาเหตุ'}`,ephemeral:true});}return;}
  if(i.commandName==='ลงโทษ') {await i.deferReply({ephemeral:true});try {await checkStaff(i.member);const user=i.options.getUser('ผู้ใช้',true);const roles=(await db.config(i.guild.id)).roles.flatMap(id=>{const role=i.guild.roles.cache.get(id);return role?[{id:role.id,name:role.name}]:[]});const context=i.id;pendingForms.set(context,{guild:i.guild.id,actor:i.user.id,target:user.id,roles});setTimeout(()=>pendingForms.delete(context),15*60_000).unref();await i.editReply({...actionPicker(user.id,i.user.id,context),allowedMentions:{parse:[]}});}catch(e){console.error('Form failed:',e);await i.editReply(`เกิดข้อผิดพลาด: ${e instanceof Error?e.message:'ไม่ทราบสาเหตุ'}`);}return;}
  await i.deferReply({ephemeral:true});let actionAttempted=false;try{const g=i.guild;const actor=await g.members.fetch(i.user.id);const config=await db.config(g.id);const name=i.commandName;
  if(name==='ตั้งค่าฝากบอก'){
