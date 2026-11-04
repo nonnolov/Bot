@@ -110,7 +110,7 @@ client.on(Events.InteractionCreate,async interaction=>{
    if(!reason||!deadline||!consequence)throw new Error('กรุณากรอกข้อมูลให้ครบ');
    const voice=interaction.fields.getSelectedChannels('voice',true,[ChannelType.GuildVoice,ChannelType.GuildStageVoice]).first();if(!voice)throw new Error('กรุณาเลือกห้องพูดคุย');const user=await client.users.fetch(userId);const channel=interaction.channel;
    if(!channel || !('send' in channel))throw new Error('ไม่สามารถส่งข้อความในห้องนี้');
-   const v={user:`<@${userId}>`,username:user.username,moderator:`<@${actorId}>`,reason,voice:`<#${voice.id}>`,deadline,consequence};
+   const v={user:`<@${userId}>`,username:user.username,moderator:`<@${actorId}>`,reason,voice:`<#${voice.id}>`,deadline,consequence,issued:time(Date.now())};
    await channel.send({content:`<@${userId}>`,embeds:[embed('summons',v)],allowedMentions:{parse:[],users:[userId]}});
    await db.event(guild.id,userId,'หมายเรียก',actorId,`${reason} | ห้อง: ${voice.id} | ภายใน: ${deadline} | บทลงโทษ: ${consequence}`);
    await interaction.editReply('ส่งหมายเรียกแล้ว');
