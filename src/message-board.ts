@@ -11,7 +11,7 @@ export function messageModal(destination:string,log:string){
  );
 }
 export function publicMessage(message:string,alias:string,reference:string,recipient?:string,avatar?:string){
- const embed=new EmbedBuilder().setTitle('ข้อความในจดหมาย').setDescription(`\n${message}\n\n**จาก**\n${alias || 'ไม่ระบุนามแฝง'}`).setColor(0xffffff).setFooter({text:`รหัส ${reference}`});
+ const embed=new EmbedBuilder().setTitle('ข้อความในจดหมาย').setDescription(`\n${message}\n\n**จาก**\n${alias || 'ไม่ระบุนามแฝง'}`).setColor(0xff8fab).setFooter({text:`รหัส ${reference}`});
  if(recipient && avatar)embed.setThumbnail(avatar);
  return {content:recipient?`จดหมายฝากบอกถึง **<@${recipient}>**`:'จดหมายฝากบอก',embeds:[embed],allowedMentions:recipient?{parse:[] as [],users:[recipient]}:{parse:[] as []}};
 }
