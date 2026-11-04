@@ -26,6 +26,7 @@ test('formats the letter with a pink embed and alias underneath the message',()=
  const embed=publicMessage('สวัสดี','เพื่อน','id').embeds[0].toJSON();
  assert.equal(embed.author?.name,'มีจดหมายมาถึงคุณ');
  assert.equal(embed.author?.icon_url,'https://cdn3.emoji.gg/emojis/41672-lovemail.gif');
+ assert.equal(embed.image?.url,'https://cdn3.emoji.gg/emojis/41672-lovemail.gif');
  assert.equal(embed.description,'สวัสดี\n\n**───────────────────────**\n✍️ **จาก:** เพื่อน');
  assert.equal(embed.color,0xff8fab);
  assert.equal(embed.fields,undefined);

@@ -11,7 +11,7 @@ export function messageModal(destination:string,log:string){
  );
 }
 export function publicMessage(message:string,alias:string,_reference:string,recipient?:string,avatar?:string){
- const embed=new EmbedBuilder().setAuthor({name:'มีจดหมายมาถึงคุณ',iconURL:'https://cdn3.emoji.gg/emojis/41672-lovemail.gif'}).setDescription(`${message}\n\n**───────────────────────**\n✍️ **จาก:** ${alias || 'ไม่ระบุนามแฝง'}`).setColor(0xff8fab);
+ const embed=new EmbedBuilder().setAuthor({name:'มีจดหมายมาถึงคุณ',iconURL:'https://cdn3.emoji.gg/emojis/41672-lovemail.gif'}).setDescription(`${message}\n\n**───────────────────────**\n✍️ **จาก:** ${alias || 'ไม่ระบุนามแฝง'}`).setColor(0xff8fab).setImage('https://cdn3.emoji.gg/emojis/41672-lovemail.gif');
  if(recipient && avatar)embed.setThumbnail(avatar);
  return {content:recipient?`จดหมายฝากบอกถึง **<@${recipient}>**`:'จดหมายฝากบอก',embeds:[embed],allowedMentions:recipient?{parse:[] as [],users:[recipient]}:{parse:[] as []}};
 }
