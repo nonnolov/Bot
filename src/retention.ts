@@ -1,0 +1,142 @@
+import {createHash,randomUUID} from 'node:crypto';
+import {createReadStream} from 'node:fs';
+import {mkdir,open,rename,rm} from 'node:fs/promises';
+import {join} from 'node:path';
+import {createInterface} from 'node:readline';
+import type {SQL} from './postgres-store.js';
+
+const tables=['migration_state','config','staff_roles','punishments','events','timed_bans','audit_events','moderation_operations'] as const;
+type Table=typeof tables[number];
+const isTable=(value:unknown):value is Table=>typeof value==='string' && (tables as readonly string[]).includes(value);
+const primaryKeys:Record<Table,string[]>={migration_state:['id'],config:['guild_id'],staff_roles:['guild_id','role_id'],punishments:['id'],events:['id'],timed_bans:['id'],audit_events:['id'],moderation_operations:['id']};
+const expectedColumns:Record<Table,string[]>={
+ migration_state:['id','completed_at'],config:['guild_id','log_channel','rejoin_channel','roles','expiry_channel'],staff_roles:['guild_id','role_id'],
+ punishments:['id','guild_id','user_id','role_id','moderator_id','reason','created_at','expires_at','finished','finished_at'],
+ events:['id','guild_id','user_id','kind','moderator_id','reason','created_at','expires_at','recorded_at'],
+ timed_bans:['id','guild_id','user_id','moderator_id','reason','created_at','expires_at','status','finished_at'],
+ audit_events:['id','guild_id','user_id','kind','moderator_id','reason','created_at','expires_at','delivered','delivered_at'],
+ moderation_operations:['id','guild_id','user_id','moderator_id','kind','reason','role_id','created_at','expires_at','status','resolved_at']
+};
+const nullableColumns:Record<Table,string[]>={migration_state:[],config:['log_channel','rejoin_channel','expiry_channel'],staff_roles:[],punishments:['expires_at','finished_at'],events:['expires_at','recorded_at'],timed_bans:['finished_at'],audit_events:['expires_at','delivered_at'],moderation_operations:['role_id','expires_at','resolved_at']};
+function expectedType(table:Table,name:string):string{
+ if(name==='id' && table==='migration_state')return 'integer';
+ if(name==='id' && (table==='punishments'||table==='events'))return 'bigint';
+ if(['finished','delivered'].includes(name))return 'integer';
+ if(['completed_at','created_at','expires_at','finished_at','resolved_at','recorded_at','delivered_at'].includes(name))return 'bigint';
+ return 'text';
+}
+async function verifySchema(sql:SQL){
+ const found=await sql.query("SELECT tablename FROM pg_catalog.pg_tables WHERE schemaname='bot_private'");
+ const actual=new Set(found.rows.map(row=>String(row.tablename)));
+ if(actual.size!==tables.length||tables.some(table=>!actual.has(table)))throw new Error('Unexpected bot database tables; backup is disabled');
+ for(const table of tables){const columns=await sql.query("SELECT column_name,data_type,is_nullable FROM information_schema.columns WHERE table_schema='bot_private' AND table_name=$1",[table]);
+  const names=new Set(columns.rows.map(row=>String(row.column_name)));if(names.size!==expectedColumns[table].length||expectedColumns[table].some(name=>!names.has(name)))throw new Error(`Unexpected database columns for ${table}; backup is disabled`);
+  if(columns.rows.some(row=>row.data_type!==expectedType(table,String(row.column_name))||row.is_nullable!==(nullableColumns[table].includes(String(row.column_name))?'YES':'NO')))throw new Error(`Unexpected database types for ${table}; backup is disabled`);
+  const keys=await sql.query("SELECT k.column_name FROM information_schema.table_constraints t JOIN information_schema.key_column_usage k ON t.constraint_name=k.constraint_name AND t.table_schema=k.table_schema AND t.table_name=k.table_name WHERE t.table_schema='bot_private' AND t.table_name=$1 AND t.constraint_type='PRIMARY KEY' ORDER BY k.ordinal_position",[table]);
+  if(keys.rows.map(row=>String(row.column_name)).join(',')!==primaryKeys[table].join(','))throw new Error(`Unexpected database key for ${table}; backup is disabled`);
+ }
+ const invalid=await sql.query('SELECT 1 FROM bot_private.migration_state WHERE id<>1 LIMIT 1');
+ if(invalid.rows.length)throw new Error('Unexpected migration state; backup is disabled');
+}
+
+export function oneMonthBefore(now:number):number {
+ const offset=7*60*60*1000;const date=new Date(now+offset),day=date.getUTCDate();date.setUTCDate(1);date.setUTCMonth(date.getUTCMonth()-1);
+ const last=new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth()+1,0)).getUTCDate();date.setUTCDate(Math.min(day,last));return date.getTime()-offset;
+}
+
+async function writeBackup(sql:SQL,directory:string,now:number):Promise<string>{
+ await mkdir(directory,{recursive:true});
+ const base=`bot-backup-${new Date(now).toISOString().replace(/[:.]/g,'-')}-${randomUUID()}.jsonl`;
+ const path=join(directory,base),partial=path+'.partial';const handle=await open(partial,'wx',0o600);const hash=createHash('sha256');
+ let completed=false;
+ try{
+  async function write(value:unknown){const line=JSON.stringify(value)+'\n';hash.update(line);await handle.writeFile(line);}
+  await write({type:'header',version:1,created_at:now});
+  for(const table of tables){let count=0;let cursor:unknown[]|undefined;const keys=primaryKeys[table];while(true){
+   const where=cursor?`WHERE (${keys.join(',')}) > (${keys.map((_,i)=>'$'+(i+1)).join(',')})`:'';
+   const rows=(await sql.query(`SELECT * FROM bot_private.${table} ${where} ORDER BY ${keys.join(',')} LIMIT 500`,cursor)).rows;
+   if(!rows.length)break;for(const row of rows)await write({type:'row',table,row});count+=rows.length;cursor=keys.map(key=>rows[rows.length-1][key]);
+  }await write({type:'table_end',table,count});}
+  for(const table of ['punishments','events'] as const){
+   const result=await sql.query(`SELECT last_value::text AS last_value,is_called FROM bot_private.${table}_id_seq`);
+   await write({type:'sequence',table,last_value:result.rows[0].last_value,is_called:result.rows[0].is_called});
+  }
+  await handle.writeFile(JSON.stringify({type:'footer',sha256:hash.digest('hex')})+'\n');await handle.sync();await handle.close();await rename(partial,path);
+  await inspectBackup(path);completed=true;return path;
+ } finally {if(!completed){await handle.close().catch(()=>{});await rm(partial,{force:true}).catch(()=>{});}}
+}
+
+type BackupLine={type:string;version?:number;table?:unknown;row?:unknown;count?:number;sha256?:string;last_value?:unknown;is_called?:unknown};
+async function inspectBackup(path:string,onRow?:(table:Table,row:Record<string,unknown>)=>Promise<void>):Promise<Map<Table,{lastValue:string;isCalled:boolean}>>{
+ const hash=createHash('sha256');const seen=new Set<Table>();let active:Table|undefined;let count=0;let header=false,footer=false;
+ const sequences=new Map<Table,{lastValue:string;isCalled:boolean}>();
+ const lines=createInterface({input:createReadStream(path,{encoding:'utf8'}),crlfDelay:Infinity});
+ for await(const line of lines){if(footer)throw new Error('Backup contains data after footer');let item:BackupLine;
+  try{item=JSON.parse(line) as BackupLine;}catch{throw new Error('Invalid backup JSON');}
+  if(item.type==='footer'){if(!header||active||seen.size!==tables.length||sequences.size!==2||item.sha256!==hash.digest('hex'))throw new Error('Incomplete or corrupt backup');footer=true;continue;}
+  hash.update(line+'\n');
+  if(item.type==='header'){if(header||item.version!==1)throw new Error('Unsupported backup header');header=true;continue;}
+  if(!header||!isTable(item.table))throw new Error('Invalid backup table');
+  if(item.type==='row'){
+   if(seen.has(item.table)||(active && active!==item.table)||!item.row||typeof item.row!=='object'||Array.isArray(item.row))throw new Error('Invalid backup row');
+   active=item.table;count++;if(onRow)await onRow(item.table,item.row as Record<string,unknown>);
+  }else if(item.type==='table_end'){
+   if(seen.has(item.table)||(active && active!==item.table)||item.count!==count)throw new Error('Invalid backup table count');
+   seen.add(item.table);active=undefined;count=0;
+  }else if(item.type==='sequence'){
+   if(active||seen.size!==tables.length||!['punishments','events'].includes(item.table)||sequences.has(item.table)||typeof item.last_value!=='string'||!/^\d+$/.test(item.last_value)||typeof item.is_called!=='boolean')throw new Error('Invalid backup sequence');
+   sequences.set(item.table,{lastValue:item.last_value,isCalled:item.is_called});
+  }else throw new Error('Invalid backup record');
+ }
+ if(!footer)throw new Error('Incomplete backup');
+ return sequences;
+}
+
+export async function performMaintenance(sql:SQL,directory:string,now=Date.now()):Promise<string>{
+ const cutoff=oneMonthBefore(now);await sql.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
+ try{
+  await sql.query('SET LOCAL search_path TO bot_private');
+  for(const table of tables){const result=await sql.query('SELECT row_security_active($1::regclass) AS active',[`bot_private.${table}`]);if(result.rows[0]?.active!==false)throw new Error(`Cannot verify full backup access for ${table}`);}
+  await verifySchema(sql);
+  const path=await writeBackup(sql,directory,now);
+  // Records from before completion timestamps existed get at least one more month.
+  await sql.query('UPDATE punishments SET finished_at=$1 WHERE finished=1 AND finished_at IS NULL',[now]);
+  await sql.query("UPDATE timed_bans SET finished_at=$1 WHERE status IN ('finished','changed') AND finished_at IS NULL",[now]);
+  await sql.query("UPDATE moderation_operations SET resolved_at=$1 WHERE status IN ('done','cancelled') AND resolved_at IS NULL",[now]);
+  await sql.query('UPDATE events SET recorded_at=$1 WHERE recorded_at IS NULL',[now]);
+  await sql.query('UPDATE audit_events SET delivered_at=$1 WHERE delivered=1 AND delivered_at IS NULL',[now]);
+  await sql.query(`DELETE FROM events e WHERE e.created_at<$1 AND e.recorded_at<$1 AND (e.expires_at IS NULL OR e.expires_at<$1)
+   AND NOT EXISTS (SELECT 1 FROM moderation_operations o WHERE o.guild_id=e.guild_id AND o.user_id=e.user_id AND o.created_at=e.created_at AND (o.status IN ('pending','review') OR o.resolved_at IS NULL OR o.resolved_at >= $1))
+   AND NOT EXISTS (SELECT 1 FROM audit_events a WHERE a.guild_id=e.guild_id AND a.user_id=e.user_id AND a.created_at=e.created_at AND a.delivered=0)
+   AND (e.kind NOT IN ('แบน','หมดเวลา') OR e.expires_at IS NOT NULL)
+   AND (e.kind <> 'หมดเวลา' OR (e.expires_at>=e.created_at AND e.recorded_at+(e.expires_at-e.created_at)<$1))
+   AND (e.kind <> 'แบน' OR EXISTS (SELECT 1 FROM timed_bans b WHERE b.guild_id=e.guild_id AND b.user_id=e.user_id AND b.created_at=e.created_at AND b.status='finished' AND b.finished_at<$1))
+   AND NOT EXISTS (SELECT 1 FROM timed_bans b WHERE b.guild_id=e.guild_id AND b.user_id=e.user_id AND b.created_at=e.created_at AND (b.status<>'finished' OR b.finished_at IS NULL OR b.finished_at >= $1))`,[cutoff]);
+  await sql.query(`DELETE FROM punishments p WHERE p.finished=1 AND p.expires_at IS NOT NULL AND p.expires_at<$1 AND p.finished_at<$1
+   AND NOT EXISTS (SELECT 1 FROM moderation_operations o WHERE o.guild_id=p.guild_id AND o.user_id=p.user_id AND o.role_id=p.role_id AND o.status IN ('pending','review'))`,[cutoff]);
+  // Retain IDs as deduplication tombstones without older personal details.
+  await sql.query("UPDATE audit_events a SET user_id='',moderator_id='',reason='',kind='' WHERE (a.user_id<>'' OR a.moderator_id<>'' OR a.reason<>'' OR a.kind<>'') AND a.delivered=1 AND a.delivered_at<$1 AND a.created_at<$1 AND (a.expires_at IS NULL OR a.expires_at<$1) AND NOT EXISTS (SELECT 1 FROM moderation_operations o WHERE o.guild_id=a.guild_id AND o.user_id=a.user_id AND o.created_at=a.created_at AND o.status IN ('pending','review'))",[cutoff]);
+  await sql.query("UPDATE moderation_operations o SET user_id='',moderator_id='',reason='',role_id=NULL WHERE (o.user_id<>'' OR o.moderator_id<>'' OR o.reason<>'' OR o.role_id IS NOT NULL) AND o.status IN ('done','cancelled') AND o.resolved_at<$1 AND (o.expires_at IS NULL OR o.expires_at<$1) AND NOT (o.kind IN ('ban','role','timeout') AND o.expires_at IS NULL) AND (o.kind<>'timeout' OR (o.expires_at>=o.created_at AND o.resolved_at+(o.expires_at-o.created_at)<$1)) AND NOT EXISTS (SELECT 1 FROM timed_bans b WHERE b.id=o.id AND (b.status<>'finished' OR b.finished_at IS NULL OR b.finished_at >= $1)) AND NOT EXISTS (SELECT 1 FROM punishments p WHERE p.guild_id=o.guild_id AND p.user_id=o.user_id AND (p.finished=0 OR p.finished_at IS NULL OR p.finished_at >= $1))",[cutoff]);
+  await sql.query("UPDATE timed_bans b SET user_id='',moderator_id='',reason='' WHERE (b.user_id<>'' OR b.moderator_id<>'' OR b.reason<>'') AND b.status='finished' AND b.finished_at<$1 AND NOT EXISTS (SELECT 1 FROM events e WHERE e.guild_id=b.guild_id AND e.user_id=b.user_id AND e.created_at=b.created_at AND e.kind='แบน')",[cutoff]);
+  await sql.query('COMMIT');return path;
+ }catch(error){await sql.query('ROLLBACK').catch(()=>{});throw error;}
+}
+
+export async function restoreBackup(sql:SQL,path:string):Promise<void>{
+ await inspectBackup(path);
+ await sql.query('BEGIN');
+ try{
+  await sql.query(`LOCK TABLE ${tables.map(table=>`bot_private.${table}`).join(',')} IN ACCESS EXCLUSIVE MODE`);
+  await verifySchema(sql);
+  for(const table of tables){const result=await sql.query(`SELECT 1 FROM bot_private.${table} LIMIT 1`);if(result.rows.length)throw new Error('Restore target must be empty');}
+  for(const table of tables)await sql.query(`ALTER TABLE bot_private.${table} ENABLE ROW LEVEL SECURITY`);
+  const columns=new Map<Table,Set<string>>();
+  for(const table of tables){const result=await sql.query("SELECT column_name FROM information_schema.columns WHERE table_schema='bot_private' AND table_name=$1",[table]);columns.set(table,new Set(result.rows.map(row=>String(row.column_name))));}
+  const sequences=await inspectBackup(path,async(table,row)=>{
+   const keys=Object.keys(row);if(!keys.length||keys.some(key=>!columns.get(table)?.has(key)))throw new Error('Backup schema does not match restore database');
+   await sql.query(`INSERT INTO bot_private.${table} (${keys.map(key=>'"'+key.replaceAll('"','""')+'"').join(',')}) VALUES (${keys.map((_,i)=>'$'+(i+1)).join(',')})`,keys.map(key=>row[key]));
+  });
+  for(const table of ['punishments','events'] as const){const sequence=sequences.get(table)!;await sql.query(`SELECT setval(pg_get_serial_sequence('bot_private.${table}','id'),GREATEST($1::bigint,COALESCE((SELECT MAX(id) FROM bot_private.${table}),1)),($2::boolean OR EXISTS(SELECT 1 FROM bot_private.${table})))`,[sequence.lastValue,sequence.isCalled]);}
+  await sql.query('COMMIT');
+ }catch(error){await sql.query('ROLLBACK').catch(()=>{});throw error;}
+}

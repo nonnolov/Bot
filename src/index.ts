@@ -15,6 +15,7 @@ import {createGuildRegistrar, registerGuildCommands} from './auto-register.js';
 import {commands} from './commands.js';
 import {messagePanel,messageModal,publicMessage,deliverMessage,validateMessageRecipient} from './message-board.js';
 import {punishmentDurationSuffix} from './duration.js';
+import {startBackupScheduler} from './backup-scheduler.js';
 const token=process.env.DISCORD_TOKEN;if(!token) throw new Error('Set DISCORD_TOKEN');
 const databaseUrl=process.env.DATABASE_URL;if(!databaseUrl)throw new Error('Set DATABASE_URL');
 console.log('Connecting to database');
@@ -49,7 +50,7 @@ client.on(Events.GuildAuditLogEntryCreate,async (entry,guild)=>{try{if(entry.exe
 const port=Number(process.env.PORT ?? 3000);if(!Number.isInteger(port)||port<1||port>65535)throw new Error('Invalid PORT');
 const health=createHealthServer(async()=>client.isReady() && await connection.check());health.listen(port,'0.0.0.0',()=>console.log('Health server listening; waiting for Discord readiness'));
 for(const signal of ['SIGTERM','SIGINT'] as const)process.once(signal,()=>{health.close();client.destroy();void connection.close().finally(()=>process.exit(0));});
-client.once(Events.ClientReady,()=>{console.log('Bot connected');for(const guild of client.guilds.cache.values()){registerGuildSafely(guild.id);if(!guild.members.me?.permissions.has(PermissionFlagsBits.ViewAuditLog))console.warn(`Missing View Audit Log permission in guild ${guild.id}`);}void runExpiry();void deliverAudits();void reportUncertainOperations();setInterval(()=>{void runExpiry();void deliverAudits();void reportUncertainOperations();},30_000);});
+client.once(Events.ClientReady,()=>{console.log('Bot connected');startBackupScheduler(databaseUrl);for(const guild of client.guilds.cache.values()){registerGuildSafely(guild.id);if(!guild.members.me?.permissions.has(PermissionFlagsBits.ViewAuditLog))console.warn(`Missing View Audit Log permission in guild ${guild.id}`);}void runExpiry();void deliverAudits();void reportUncertainOperations();setInterval(()=>{void runExpiry();void deliverAudits();void reportUncertainOperations();},30_000);});
 client.on(Events.GuildMemberAdd,async member=>{try{for(const p of await db.active(member.guild.id,member.id,Date.now())){await roleLocks.run(roleKey(member.guild.id,member.id,p.role_id),async()=>{const active=(await db.active(member.guild.id,member.id,Date.now())).some(current=>current.id===p.id);if(!active)return;let status='คืนยศสำเร็จ';try{await member.roles.add(p.role_id,'คืนยศโทษที่ยังมีผล');}catch(e){status='คืนยศไม่สำเร็จ: ตรวจสิทธิ์และลำดับยศ';console.error(status,e);}try{await send(member.guild,(await db.config(member.guild.id)).log_channel,'rejoin',{...values(p,member.user.username),reason:`${p.reason}\n${status}`});}catch(e){console.error('Rejoin notification failed:',e);}});}}catch(e){console.error('Rejoin handling failed:',e);}});
 const pendingForms=new Map<string,{guild:string;actor:string;target:string;roles:{id:string;name:string}[]}>();
 client.on(Events.InteractionCreate,async interaction=>{
