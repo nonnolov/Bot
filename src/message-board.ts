@@ -4,7 +4,7 @@ export function validateMessageRecipient(recipient:{bot:boolean}|undefined){
  if(recipient?.bot)throw new Error('ไม่สามารถฝากบอกถึงบอทได้ กรุณาเลือกสมาชิก');
 }
 export function messagePanel(destination:string,log:string){
- return {embeds:[new EmbedBuilder().setTitle('ฝากบอก').setDescription('กดปุ่มด้านล่างเพื่อฝากข้อความ')],components:[new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId(`message-open:${destination}:${log}`).setLabel('ฝากบอก').setStyle(ButtonStyle.Primary))],allowedMentions:{parse:[] as []}};
+ return {embeds:[new EmbedBuilder().setDescription('💌 **กล่องจดหมายฝากบอก**\nมีข้อความอยากส่งถึงใครสักคนไหม?\n──────────────────\n✍️ เขียนข้อความและนามแฝงของคุณ\n💖 เลือกผู้รับที่ต้องการฝากบอกได้\n\nกดปุ่มด้านล่างเพื่อเขียนจดหมาย').setColor(0xff8fab).setImage('attachment://message-board-banner.png')],files:[{attachment:'assets/message-board-banner.png',name:'message-board-banner.png'}],components:[new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId(`message-open:${destination}:${log}`).setLabel('ฝากบอก').setStyle(ButtonStyle.Primary))],allowedMentions:{parse:[] as []}};
 }
 export function messageModal(destination:string,log:string){
  return new ModalBuilder().setCustomId(`message-submit:${destination}:${log}`).setTitle('ฝากบอก').addLabelComponents(

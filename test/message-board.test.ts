@@ -1,11 +1,19 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {existsSync} from 'node:fs';
 import {messagePanel, messageModal, publicMessage, deliverMessage, validateMessageRecipient} from '../src/message-board.js';
 test('panel and form do not contain sender identity and survive restarts',()=>{
  const panel=messagePanel('123','456'); const json=JSON.stringify(panel);
  assert.match(json,/message-open:123:456/);
  assert.match(JSON.stringify(messageModal('123','456').toJSON()),/message-submit:123:456/);
  assert.ok(!json.includes('user-id'));
+});
+test('panel displays the requested message and attached banner inside its embed',()=>{
+ const panel=messagePanel('123','456');const embed=panel.embeds[0].toJSON();
+ assert.equal(embed.description,'💌 **กล่องจดหมายฝากบอก**\nมีข้อความอยากส่งถึงใครสักคนไหม?\n──────────────────\n✍️ เขียนข้อความและนามแฝงของคุณ\n💖 เลือกผู้รับที่ต้องการฝากบอกได้\n\nกดปุ่มด้านล่างเพื่อเขียนจดหมาย');
+ assert.equal(embed.image?.url,'attachment://message-board-banner.png');
+ assert.equal(panel.files[0].name,'message-board-banner.png');
+ assert.ok(existsSync(panel.files[0].attachment));
 });
 test('public message hides sender and disables mentions',()=>{
  const post=publicMessage('hello @everyone','', 'request-id');
