@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import {classifyAudit} from '../src/audit.js';
 import {Store} from '../src/store.js';
 import {embed} from '../src/embed.js';
-test('moderation log places the animated icon before the requested fields',()=>{
+test('moderation log places the rainbow arrows before the requested fields',()=>{
  const description=embed('manual_moderation',{}).toJSON().description!;
- for(const field of ['__ผู้ดำเนินการ__','เหตุผล','เวลา','สิ้นสุด'])assert.ok(description.includes(`<a:marker:1449000127011360820> ${field}`));
+ for(const field of ['__ผู้ดำเนินการ__','เหตุผล','เวลา','สิ้นสุด'])assert.ok(description.includes(`<:rainbowarrows:1223546513784045709> ${field}`));
 });
 test('classifies manual unban, kick, and timeout but skips unrelated changes',()=>{
  assert.equal(classifyAudit(23,[],100)?.kind,'ปลดแบน');
