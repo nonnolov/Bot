@@ -8,7 +8,7 @@ import { configureProxy } from './proxy.js';
 import { accountUsername } from './username.js';
 import { discordTime as time, punishmentTimes } from './timestamps.js';
 import { validatePunishment } from './action-validation.js';
-import { hasStaffRole } from './staff-access.js';
+import { hasStaffRole, hasBotAdminRole } from './staff-access.js';
 import { KeyLock } from './role-lock.js';
 import { roleResolutionMode } from './operation-resolution.js';
 import {createGuildRegistrar, registerGuildCommands} from './auto-register.js';
@@ -16,18 +16,35 @@ import {commands} from './commands.js';
 import {messagePanel,messageModal,publicMessage,deliverMessage,validateMessageRecipient} from './message-board.js';
 import {punishmentDurationSuffix} from './duration.js';
 import {startBackupScheduler} from './backup-scheduler.js';
+import {connectVoiceDatabase} from './voice-database.js';
+import {VoiceTracker} from './voice-tracker.js';
+import {VoicePresence} from './voice-presence.js';
+import {installVoiceGateway} from './voice-gateway.js';
+import {voicePointsEmbed} from './voice-points-ui.js';
+import {parseHourlyRate} from './voice-points-store.js';
+import {performance} from 'node:perf_hooks';
 const token=process.env.DISCORD_TOKEN;if(!token) throw new Error('Set DISCORD_TOKEN');
 const databaseUrl=process.env.DATABASE_URL;if(!databaseUrl)throw new Error('Set DATABASE_URL');
 console.log('Connecting to database');
 const connection=await connectDatabase(databaseUrl,()=>{console.error('Database connection lost; stopping bot');process.exit(1);});const db=connection.store;
 console.log('Database connected and migration verified');
+let voiceConnection:Awaited<ReturnType<typeof connectVoiceDatabase>>;
+try{voiceConnection=await connectVoiceDatabase(databaseUrl,()=>{console.error('Voice points database connection lost; stopping bot');process.exit(1);});}catch(error){await connection.close();throw error;}
 const proxyAgent=configureProxy(process.env.HTTPS_PROXY ?? process.env.https_proxy);
-const { Client, GatewayIntentBits, Events, PermissionFlagsBits, ChannelType } = await import('discord.js');
+const { Client, GatewayIntentBits, Events, PermissionFlagsBits, ChannelType, Routes } = await import('discord.js');
 const { embed } = await import('./embed.js');
 const { punishmentModal, actionPicker } = await import('./punishment-ui.js');
 const { summonsModal } = await import('./summons-ui.js');
 const { eligibleStaffRole, staffPicker } = await import('./staff-ui.js');
-const client=new Client({rest:proxyAgent?{agent:proxyAgent}:{},intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMembers,GatewayIntentBits.GuildModeration]});
+const client=new Client({rest:proxyAgent?{agent:proxyAgent}:{},intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMembers,GatewayIntentBits.GuildModeration,GatewayIntentBits.GuildVoiceStates,GatewayIntentBits.GuildExpressions]});
+const voiceTracker=new VoiceTracker(voiceConnection.store);
+const voiceNow=()=>Math.floor(performance.now());
+const voicePresence=new VoicePresence(voiceTracker,async(_guild,id)=>{const user=await client.rest.get(Routes.user(id),{signal:AbortSignal.timeout(8000)});if(!user||typeof user!=='object'||!('id' in user)||user.id!==id)throw new Error('Cannot identify voice member');return 'bot' in user && user.bot===true;},voiceNow);
+let voiceTimer:NodeJS.Timeout|undefined;let stopping=false;
+function voiceFatal(error:unknown):never{console.error('Voice points tracking failed; stopping bot:',error instanceof Error?error.message:'unknown error');process.exit(1);}
+function voiceTask(task:Promise<unknown>){void task.catch(voiceFatal);}
+function pointsEmoji(guild:Guild,canUseExternal:boolean,id:string,fallback:string){const emoji=client.emojis.cache.get(id);if(!emoji||emoji.available===false||(emoji.guild.id!==guild.id&&!canUseExternal))return fallback;const me=emoji.guild.members.me;if(emoji.roles.cache.size&&(!me||!emoji.roles.cache.some(role=>me.roles.cache.has(role.id))))return fallback;return emoji.toString();}
+const voiceGateway=installVoiceGateway(client,voicePresence,voiceTask,voiceNow);
 const registerGuild=createGuildRegistrar(async id=>{if(!client.user)throw new Error('Discord client is not ready');await registerGuildCommands(client.rest,client.user.id,id,commands.map(command=>command.toJSON()));console.log(`Commands registered for guild ${id}`);});
 function registerGuildSafely(id:string){void registerGuild(id).catch(error=>console.error(`Command registration failed for guild ${id}:`,error));}
 client.on(Events.GuildCreate,guild=>registerGuildSafely(guild.id));
@@ -36,6 +53,7 @@ async function send(guild:Guild,channelId:string|null,kind:string,v:Record<strin
 async function log(g:Guild,kind:string,v:Record<string,string>){try{await send(g,kind==='expired'?await db.expiryChannel(g.id):(await db.config(g.id)).log_channel,kind,v);}catch(e){console.error('Log failed:',e);return false;}return true;}
 async function staffChoices(g:Guild,mode:'add'|'remove'){const selected=await db.staffRoles(g.id);return [...g.roles.cache.values()].filter(role=>mode==='add'?eligibleStaffRole(g.id,role.id,role.permissions.bitfield) && !selected.includes(role.id):selected.includes(role.id)).sort((a,b)=>b.position-a.position || a.id.localeCompare(b.id)).map(role=>({id:role.id,name:role.name}));}
 async function checkStaff(member:GuildMember){if(!hasStaffRole(await db.staffRoles(member.guild.id),[...member.roles.cache.keys()],member.id===member.guild.ownerId))throw new Error('คุณไม่มียศทีมงานที่ได้รับอนุญาต กรุณาให้ผู้ดูแลใช้ /ตั้งยศทีมงาน');}
+async function checkBotAdmin(member:GuildMember){if(member.permissions.has(PermissionFlagsBits.Administrator))return;if(!hasBotAdminRole(await db.botAdminRoles(member.guild.id),[...member.roles.cache.keys()],false))throw new Error('ต้องมียศผู้ดูแลบอทหรือสิทธิ์ Administrator');}
 function checkTarget(actor:GuildMember,target:GuildMember){if(target.id===actor.guild.ownerId || (actor.id!==actor.guild.ownerId && actor.roles.highest.comparePositionTo(target.roles.highest)<=0))throw new Error('ไม่สามารถจัดการสมาชิกที่มียศเท่ากันหรือสูงกว่าได้');}
 const activeOperations=new Set<string>();const roleLocks=new KeyLock();const banLocks=new KeyLock();const roleKey=(g:string,u:string,r:string)=>JSON.stringify([g,u,r]);
 async function expire(){for(const p of await db.due(Date.now())){try{await roleLocks.run(roleKey(p.guild_id,p.user_id,p.role_id),async()=>{if(await db.hasUnresolvedRole(p.guild_id,p.user_id,p.role_id))return;const guild=await client.guilds.fetch(p.guild_id);let member:GuildMember|null;try{member=await guild.members.fetch({user:p.user_id,force:true});}catch(e:unknown){if((e as {code?:number}).code===10007) member=null;else throw e;}const stillActive=(await db.active(p.guild_id,p.user_id,Date.now())).some(x=>x.role_id===p.role_id);if(member && !stillActive && member.roles.cache.has(p.role_id))await member.roles.remove(p.role_id,'โทษหมดเวลา');await db.finish(p.id);const user=member?.user ?? await client.users.fetch(p.user_id).catch(()=>null);await log(guild,'expired',{...values(p,user?.username ?? p.user_id),...(user?{avatar:user.displayAvatarURL()}: {})});});}catch(e){console.error(`Expiry failed for ${p.id}:`,e);}}}
@@ -49,8 +67,8 @@ async function reportUncertainOperations(){if(reviewingOperations)return;reviewi
 client.on(Events.GuildAuditLogEntryCreate,async (entry,guild)=>{try{if(entry.executorId===client.user?.id || !entry.targetId)return;const info=classifyAudit(entry.action,entry.changes,entry.createdTimestamp);if(!info)return;if(await db.recordAudit(entry.id,guild.id,entry.targetId,info.kind,entry.executorId ?? '',entry.reason ?? 'ไม่ได้ระบุเหตุผล',entry.createdTimestamp,info.expires))void deliverAudits();}catch(e){console.error('Audit event failed:',e);}});
 const port=Number(process.env.PORT ?? 3000);if(!Number.isInteger(port)||port<1||port>65535)throw new Error('Invalid PORT');
 const health=createHealthServer(async()=>client.isReady() && await connection.check());health.listen(port,'0.0.0.0',()=>console.log('Health server listening; waiting for Discord readiness'));
-for(const signal of ['SIGTERM','SIGINT'] as const)process.once(signal,()=>{health.close();client.destroy();void connection.close().finally(()=>process.exit(0));});
-client.once(Events.ClientReady,()=>{console.log('Bot connected');startBackupScheduler(databaseUrl);for(const guild of client.guilds.cache.values()){registerGuildSafely(guild.id);if(!guild.members.me?.permissions.has(PermissionFlagsBits.ViewAuditLog))console.warn(`Missing View Audit Log permission in guild ${guild.id}`);}void runExpiry();void deliverAudits();void reportUncertainOperations();setInterval(()=>{void runExpiry();void deliverAudits();void reportUncertainOperations();},30_000);});
+for(const signal of ['SIGTERM','SIGINT'] as const)process.once(signal,()=>{if(stopping)return;stopping=true;if(voiceTimer)clearInterval(voiceTimer);const stop=voiceGateway.stop(voiceNow());health.close();client.destroy();void stop.catch(()=>console.error('Final voice checkpoint failed')).then(()=>Promise.allSettled([connection.close(),voiceConnection.close()])).finally(()=>process.exit(0));});
+client.once(Events.ClientReady,()=>{console.log('Bot connected');startBackupScheduler(databaseUrl);voiceGateway.start();for(const guild of client.guilds.cache.values()){registerGuildSafely(guild.id);if(!guild.members.me?.permissions.has(PermissionFlagsBits.ViewAuditLog))console.warn(`Missing View Audit Log permission in guild ${guild.id}`);}let checkingVoice=false,retryingVoice=false;voiceTimer=setInterval(()=>{if(checkingVoice)return;checkingVoice=true;voiceTask(voiceTracker.checkpointAll(voiceNow()).finally(()=>{checkingVoice=false;}));},15_000);voiceTimer.unref();setInterval(()=>{if(retryingVoice)return;retryingVoice=true;voiceTask(voicePresence.retryUnknown().finally(()=>{retryingVoice=false;}));},60_000).unref();void runExpiry();void deliverAudits();void reportUncertainOperations();setInterval(()=>{void runExpiry();void deliverAudits();void reportUncertainOperations();},30_000);});
 client.on(Events.GuildMemberAdd,async member=>{try{for(const p of await db.active(member.guild.id,member.id,Date.now())){await roleLocks.run(roleKey(member.guild.id,member.id,p.role_id),async()=>{const active=(await db.active(member.guild.id,member.id,Date.now())).some(current=>current.id===p.id);if(!active)return;let status='คืนยศสำเร็จ';try{await member.roles.add(p.role_id,'คืนยศโทษที่ยังมีผล');}catch(e){status='คืนยศไม่สำเร็จ: ตรวจสิทธิ์และลำดับยศ';console.error(status,e);}try{await send(member.guild,(await db.config(member.guild.id)).log_channel,'rejoin',{...values(p,member.user.username),reason:`${p.reason}\n${status}`});}catch(e){console.error('Rejoin notification failed:',e);}});}}catch(e){console.error('Rejoin handling failed:',e);}});
 const pendingForms=new Map<string,{guild:string;actor:string;target:string;roles:{id:string;name:string}[]}>();
 client.on(Events.InteractionCreate,async interaction=>{
@@ -87,8 +105,8 @@ client.on(Events.InteractionCreate,async interaction=>{
  if((interaction.isStringSelectMenu()||interaction.isButton()) && interaction.customId.startsWith('staff:')){
   try {
    const [,operation,rawMode,actor,pageText]=interaction.customId.split(':');
-   if((rawMode!=='add'&&rawMode!=='remove')||interaction.user.id!==actor||!interaction.memberPermissions.has(PermissionFlagsBits.Administrator))throw new Error('ต้องมีสิทธิ์ Administrator และใช้เมนูของตนเอง');
-   await interaction.deferUpdate();const mode=rawMode;const g=interaction.guild;const options=await staffChoices(g,mode);
+   if((rawMode!=='add'&&rawMode!=='remove')||interaction.user.id!==actor)throw new Error('ต้องใช้เมนูของตนเอง');
+   await interaction.deferUpdate();const mode=rawMode;const g=interaction.guild;await checkBotAdmin(await g.members.fetch({user:actor,force:true}));const options=await staffChoices(g,mode);
    if(operation==='page'&&interaction.isButton()) {const page=Number(pageText);if(!Number.isInteger(page))throw new Error('หน้าที่เลือกไม่ถูกต้อง');await interaction.editReply(staffPicker(mode,actor,page,options));return;}
    if(operation==='select'&&interaction.isStringSelectMenu()) {const id=interaction.values[0];if(!options.some(role=>role.id===id))throw new Error('ยศนี้ไม่อยู่ในรายการที่อนุญาตแล้ว');if(mode==='add')await db.addStaffRole(g.id,id);else await db.removeStaffRole(g.id,id);await interaction.editReply({content:mode==='add'?'เพิ่มยศทีมงานแล้ว':'ลบยศทีมงานแล้ว',embeds:[],components:[],allowedMentions:{parse:[]}});return;}
    throw new Error('เมนูไม่ถูกต้อง');
@@ -153,11 +171,29 @@ client.on(Events.InteractionCreate,async interaction=>{
  }
 });
 client.on(Events.InteractionCreate,async interaction=>{if(!interaction.isChatInputCommand()||!interaction.inCachedGuild())return;const i:ChatInputCommandInteraction<'cached'>=interaction;
+ if(i.commandName==='แต้ม'){
+  await i.deferReply();let snapshot:Awaited<ReturnType<typeof voiceTracker.snapshot>>;
+  try{snapshot=await voiceTracker.snapshot(i.guild.id,i.user.id);}catch(error){try{await i.editReply('ไม่สามารถอ่านแต้มได้ บอทจะหยุดเพื่อรักษาความถูกต้องของข้อมูล');}finally{voiceFatal(error);}}
+  const external=i.appPermissions?.has(PermissionFlagsBits.UseExternalEmojis)??false;
+  const card=voicePointsEmbed({userId:i.user.id,username:i.user.username,avatar:i.user.displayAvatarURL(),channelId:i.guild.voiceStates.cache.get(i.user.id)?.channelId??null,sessionMs:snapshot.sessionMs,totalMs:snapshot.account.timeMs,points:snapshot.account.points,tokens:snapshot.account.tokens,rateMilli:snapshot.rateMilli,pointEmoji:pointsEmoji(i.guild,external,'1223563908409720884','🏆'),tokenEmoji:pointsEmoji(i.guild,external,'1223564487248842772','💎')});
+  await i.editReply({embeds:[card],allowedMentions:{parse:[]}});return;
+ }
  if(i.commandName==='เรียก'){try{if(!i.memberPermissions.has(PermissionFlagsBits.ModerateMembers))throw new Error('ไม่มีสิทธิ์จัดการสมาชิก');const user=i.options.getUser('ผู้ใช้',true);await i.showModal(summonsModal(user.id,i.user.id));}catch(e){console.error('Summons form failed:',e);if(!i.replied&&!i.deferred)await i.reply({content:`เกิดข้อผิดพลาด: ${e instanceof Error?e.message:'ไม่ทราบสาเหตุ'}`,ephemeral:true});}return;}
  if(i.commandName==='ลงโทษ') {await i.deferReply({ephemeral:true});try {await checkStaff(i.member);const user=i.options.getUser('ผู้ใช้',true);const roles=(await db.config(i.guild.id)).roles.flatMap(id=>{const role=i.guild.roles.cache.get(id);return role?[{id:role.id,name:role.name}]:[]});const context=i.id;pendingForms.set(context,{guild:i.guild.id,actor:i.user.id,target:user.id,roles});setTimeout(()=>pendingForms.delete(context),15*60_000).unref();await i.editReply({...actionPicker(user.id,i.user.id,context),allowedMentions:{parse:[]}});}catch(e){console.error('Form failed:',e);await i.editReply(`เกิดข้อผิดพลาด: ${e instanceof Error?e.message:'ไม่ทราบสาเหตุ'}`);}return;}
- await i.deferReply({ephemeral:true});let actionAttempted=false;try{const g=i.guild;const actor=await g.members.fetch(i.user.id);const config=await db.config(g.id);const name=i.commandName;
+ await i.deferReply({ephemeral:true});let actionAttempted=false;try{const g=i.guild;const actor=await g.members.fetch({user:i.user.id,force:true});const config=await db.config(g.id);const name=i.commandName;
+ if(['ตั้งค่า','ตั้งค่าฝากบอก','ตั้งยศลงโทษ','ตั้งยศทีมงาน','ลบยศทีมงาน','ตั้งค่าห้องหมดโทษ','ตั้งค่าอัตราแต้ม'].includes(name))await checkBotAdmin(actor);
+ if(name==='ตั้งค่าอัตราแต้ม'){
+  const rate=parseHourlyRate(i.options.getNumber('แต้มต่อชั่วโมง',true));
+  try{await voiceTracker.setRate(g.id,rate);}catch(error){try{await i.editReply('ไม่สามารถยืนยันอัตราแต้มได้ บอทจะหยุดเพื่อรักษาความถูกต้องของข้อมูล');}finally{voiceFatal(error);}}
+  await i.editReply(`ตั้งอัตราใหม่เป็น ${rate/1000} แต้มต่อชั่วโมงแล้ว โดยมีผลกับเวลาหลังเปลี่ยน`);return;
+ }
+ if(name==='ตั้งยศผู้ดูแล'||name==='ลบยศผู้ดูแล'){
+  if(!actor.permissions.has(PermissionFlagsBits.Administrator))throw new Error('ต้องมีสิทธิ์ Administrator ใน Discord');
+  const role=i.options.getRole('ยศ',true);if(role.id===g.id)throw new Error('ไม่สามารถให้สิทธิ์ @everyone');
+  if(name==='ตั้งยศผู้ดูแล')await db.addBotAdminRole(g.id,role.id);else await db.removeBotAdminRole(g.id,role.id);
+  await i.editReply(name==='ตั้งยศผู้ดูแล'?'เพิ่มยศผู้ดูแลบอทแล้ว':'ลบยศผู้ดูแลบอทแล้ว');return;
+ }
  if(name==='ตั้งค่าฝากบอก'){
-  if(!actor.permissions.has(PermissionFlagsBits.Administrator))throw new Error('ต้องมีสิทธิ์ Administrator');
   const panelId=i.options.getChannel('ห้องปุ่ม',true).id;const destinationId=i.options.getChannel('ห้องข้อความ',true).id;const logId=i.options.getChannel('ห้องทีมงาน',true).id;
   if(logId===panelId||logId===destinationId)throw new Error('ห้องทีมงานต้องแยกจากห้องปุ่มและห้องข้อความ');
   const panel=await g.channels.fetch(panelId);const destination=await g.channels.fetch(destinationId);const logChannel=await g.channels.fetch(logId);
@@ -165,13 +201,13 @@ client.on(Events.InteractionCreate,async interaction=>{if(!interaction.isChatInp
   if(logChannel.permissionsFor(g.roles.everyone)?.has(PermissionFlagsBits.ViewChannel)!==false)throw new Error('ห้องทีมงานต้องไม่เปิดให้ @everyone มองเห็น');
   await panel.send(messagePanel(destinationId,logId));await i.editReply('สร้างแผงฝากบอกแล้ว');return;
  }
- if(name==='ตั้งยศทีมงาน'||name==='ลบยศทีมงาน'){if(!actor.permissions.has(PermissionFlagsBits.Administrator))throw new Error('ต้องมีสิทธิ์ Administrator');const mode=name==='ตั้งยศทีมงาน'?'add':'remove';await i.editReply({...staffPicker(mode,i.user.id,0,await staffChoices(g,mode)),allowedMentions:{parse:[]}});return;}
+ if(name==='ตั้งยศทีมงาน'||name==='ลบยศทีมงาน'){const mode=name==='ตั้งยศทีมงาน'?'add':'remove';await i.editReply({...staffPicker(mode,i.user.id,0,await staffChoices(g,mode)),allowedMentions:{parse:[]}});return;}
  if(name==='รายการค้าง'){if(!actor.permissions.has(PermissionFlagsBits.Administrator))throw new Error('ต้องมีสิทธิ์ Administrator');const rows=(await db.pendingOperations()).filter(op=>op.guild_id===g.id);const content=rows.slice(0,10).map(op=>`รหัส: ${op.id} | ผู้ใช้: ${op.user_id} | ประเภท: ${op.kind} | ยศ: ${op.role_id ?? '-'} | เวลา: ${time(op.created_at)} | สิ้นสุด: ${op.expires_at===null?'ถาวร':time(op.expires_at)}`).join('\n');await i.editReply({content:content||'ไม่มีรายการค้าง',allowedMentions:{parse:[]}});return;}
  if(name==='จัดการรายการค้าง'){if(!actor.permissions.has(PermissionFlagsBits.Administrator))throw new Error('ต้องมีสิทธิ์ Administrator');const id=i.options.getString('รหัส',true);const decision=i.options.getString('ผล',true);const op=await db.operation(id,g.id);if(!op)throw new Error('ไม่พบรายการค้าง');if(activeOperations.has(id)||op.created_at>Date.now()-120_000)throw new Error('รายการยังอยู่ระหว่างดำเนินการ กรุณารออย่างน้อย 2 นาที');let resolvedHistorical=false;const resolve=async()=>{const current=await db.operation(id,g.id);if(!current)throw new Error('รายการถูกจัดการแล้ว');if(decision==='confirm'){let historical=false;if(current.kind==='role'&&current.role_id){let member:GuildMember|null;try{member=await g.members.fetch({user:current.user_id,force:true});}catch(e:unknown){if((e as {code?:number}).code===10007)member=null;else throw e;}historical=roleResolutionMode(current.expires_at,Date.now(),member?member.roles.cache.has(current.role_id):null)==='history';resolvedHistorical=historical;}await db.completeOperation(id,historical);}else if(decision==='cancel')await db.cancelOperation(id);else throw new Error('ผลการตรวจสอบไม่ถูกต้อง');};if(op.kind==='role'&&op.role_id)await roleLocks.run(roleKey(g.id,op.user_id,op.role_id),resolve);else if(op.kind==='ban')await banLocks.run(id,resolve);else await resolve();if(resolvedHistorical){const username=await accountUsername(null,op.user_id,user=>client.users.fetch(user));const sent=await log(g,'manual_moderation',{user:`<@${op.user_id}>`,username,moderator:`<@${actor.id}>`,action:'บันทึกโทษหมดอายุย้อนหลัง',reason:`รายการ ${id} ถูกบันทึกย้อนหลัง บอทไม่ได้ถอดยศ <@&${op.role_id}> กรุณาตรวจสอบและถอดยศด้วยตนเองหากยังค้างอยู่`,started:time(Date.now()),expires:'ไม่มี'});await i.editReply(`บันทึกย้อนหลังแล้ว บอทไม่ได้ถอดยศ กรุณาตรวจสอบและถอดยศด้วยตนเองหากยังค้างอยู่${sent?'':' (ส่ง Log ไม่สำเร็จ)'}`);}else await i.editReply(decision==='confirm'?'บันทึกว่าดำเนินการแล้ว':'ยกเลิกรายการค้างแล้ว');return;}
 
- if(name==='ตั้งค่าห้องหมดโทษ'){if(!actor.permissions.has(PermissionFlagsBits.Administrator))throw new Error('ต้องมีสิทธิ์ Administrator');await db.configureExpiryChannel(g.id,i.options.getChannel('ห้อง',true).id);await i.editReply('ตั้งห้องแจ้งโทษหมดอายุแล้ว');return;}
- if(name==='ตั้งค่า'){if(!actor.permissions.has(PermissionFlagsBits.Administrator))throw new Error('ต้องมีสิทธิ์ Administrator');await db.setLogChannel(g.id,i.options.getChannel('ห้องล็อก',true).id);await i.editReply('ตั้งห้อง Log แล้ว');return;}
- if(name==='ตั้งยศลงโทษ'){if(!actor.permissions.has(PermissionFlagsBits.Administrator))throw new Error('ต้องมีสิทธิ์ Administrator');const role=i.options.getRole('ยศ',true);const me=await g.members.fetchMe();if(role.id===g.id || role.managed || !me.permissions.has(PermissionFlagsBits.ManageRoles) || me.roles.highest.comparePositionTo(role)<=0)throw new Error('ยศไม่สามารถจัดการได้: ตรวจสิทธิ์และลำดับยศบอท');if(!config.roles.includes(role.id) && config.roles.length>=25)throw new Error('เพิ่มได้สูงสุด 25 ยศ');await db.addPunishmentRole(g.id,role.id);await i.editReply('เพิ่มยศลงโทษแล้ว');return;}
+ if(name==='ตั้งค่าห้องหมดโทษ'){await db.configureExpiryChannel(g.id,i.options.getChannel('ห้อง',true).id);await i.editReply('ตั้งห้องแจ้งโทษหมดอายุแล้ว');return;}
+ if(name==='ตั้งค่า'){await db.setLogChannel(g.id,i.options.getChannel('ห้องล็อก',true).id);await i.editReply('ตั้งห้อง Log แล้ว');return;}
+ if(name==='ตั้งยศลงโทษ'){const role=i.options.getRole('ยศ',true);const me=await g.members.fetchMe();if(role.id===g.id || role.managed || !me.permissions.has(PermissionFlagsBits.ManageRoles) || me.roles.highest.comparePositionTo(role)<=0)throw new Error('ยศไม่สามารถจัดการได้: ตรวจสิทธิ์และลำดับยศบอท');if(!config.roles.includes(role.id) && config.roles.length>=25)throw new Error('เพิ่มได้สูงสุด 25 ยศ');await db.addPunishmentRole(g.id,role.id);await i.editReply('เพิ่มยศลงโทษแล้ว');return;}
  await checkStaff(actor);
  if(name==='ประวัติ'){if(!actor.permissions.has(PermissionFlagsBits.ModerateMembers))throw new Error('ไม่มีสิทธิ์');const id=i.options.getString('ไอดี',true);if(!/^\d{17,20}$/.test(id))throw new Error('Discord user ID ไม่ถูกต้อง');const h=await db.history(g.id,id);await i.editReply(h.length?h.map(x=>`${x.kind} | ${time(x.created_at)} | ${x.reason.slice(0,200)}${x.expires_at ? ` | หมด ${time(x.expires_at)}` : ''}`).join('\n').slice(0,1900):'ไม่พบประวัติ');return;}
  const user=i.options.getUser('ผู้ใช้',true);const reason=i.options.getString('เหตุผล',true);const v={username:user.username,user:`<@${user.id}>`,moderator:`<@${i.user.id}>`,judge_name:i.user.username,judge_avatar:i.user.displayAvatarURL(),reason,role:'',duration:'',avatar:user.displayAvatarURL(),started:time(Date.now()),expires:'ถาวร'};

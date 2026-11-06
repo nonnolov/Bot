@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,rm,readFile,writeFile,readdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
+import {createHash} from 'node:crypto';
 import {PGlite} from '@electric-sql/pglite';
 import {PostgresStore} from '../src/postgres-store.js';
 import {performMaintenance,restoreBackup,oneMonthBefore} from '../src/retention.js';
@@ -120,6 +121,22 @@ test('backup and restore preserve every staff role across pages',async()=>{
   const file=await performMaintenance(sql,dir,Date.now());await restoreBackup(target,file);
   const result=await target.query<{count:string}>('SELECT COUNT(*)::text AS count FROM bot_private.staff_roles');assert.equal(Number(result.rows[0].count),510);
  }finally{await sql.close();await target.close();await rm(dir,{recursive:true,force:true});}
+});
+test('new backups preserve point balances and version-1 backups remain restorable',async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'bot-points-backup-'));const source=new PGlite();const target=new PGlite();const oldTarget=new PGlite();
+ try{await PostgresStore.create(source);await PostgresStore.create(target);await PostgresStore.create(oldTarget);
+  await source.query("INSERT INTO bot_private.voice_rates(guild_id,rate_milli) VALUES('g',750)");
+  await source.query("INSERT INTO bot_private.voice_accounts(guild_id,user_id,point_units,time_ms,tokens,session_id,credit_seq) VALUES('g','u',123456,123,2,'session',1)");
+  await source.query("INSERT INTO bot_private.bot_admin_roles(guild_id,role_id) VALUES('g','admin')");
+  const file=await performMaintenance(source,dir,Date.now());await restoreBackup(target,file);
+  assert.equal((await target.query('SELECT * FROM bot_private.voice_accounts')).rows.length,1);
+  assert.equal((await target.query('SELECT * FROM bot_private.bot_admin_roles')).rows.length,1);
+  const lines=(await readFile(file,'utf8')).trimEnd().split('\n').map(line=>JSON.parse(line));
+  const oldLines=lines.filter(line=>line.type!=='footer'&&!['voice_rates','voice_accounts','bot_admin_roles'].includes(line.table));oldLines[0].version=1;
+  const body=oldLines.map(line=>JSON.stringify(line)+'\n').join('');const hash=createHash('sha256').update(body).digest('hex');
+  const oldFile=join(dir,'old.jsonl');await writeFile(oldFile,body+JSON.stringify({type:'footer',sha256:hash})+'\n');
+  await restoreBackup(oldTarget,oldFile);assert.equal((await oldTarget.query('SELECT * FROM bot_private.voice_accounts')).rows.length,0);
+ }finally{await source.close();await target.close();await oldTarget.close();await rm(dir,{recursive:true,force:true});}
 });
 test('refuses to back up or delete when row level security could hide records',async()=>{
  const dir=await mkdtemp(join(tmpdir(),'bot-retention-'));const sql=new PGlite();

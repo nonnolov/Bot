@@ -5,24 +5,26 @@ import {join} from 'node:path';
 import {createInterface} from 'node:readline';
 import type {SQL} from './postgres-store.js';
 
-const tables=['migration_state','config','staff_roles','punishments','events','timed_bans','audit_events','moderation_operations'] as const;
+const legacyTables=['migration_state','config','staff_roles','punishments','events','timed_bans','audit_events','moderation_operations'] as const;
+const tables=[...legacyTables,'voice_rates','voice_accounts','bot_admin_roles'] as const;
 type Table=typeof tables[number];
 const isTable=(value:unknown):value is Table=>typeof value==='string' && (tables as readonly string[]).includes(value);
-const primaryKeys:Record<Table,string[]>={migration_state:['id'],config:['guild_id'],staff_roles:['guild_id','role_id'],punishments:['id'],events:['id'],timed_bans:['id'],audit_events:['id'],moderation_operations:['id']};
+const primaryKeys:Record<Table,string[]>={migration_state:['id'],config:['guild_id'],staff_roles:['guild_id','role_id'],punishments:['id'],events:['id'],timed_bans:['id'],audit_events:['id'],moderation_operations:['id'],voice_rates:['guild_id'],voice_accounts:['guild_id','user_id'],bot_admin_roles:['guild_id','role_id']};
 const expectedColumns:Record<Table,string[]>={
  migration_state:['id','completed_at'],config:['guild_id','log_channel','rejoin_channel','roles','expiry_channel'],staff_roles:['guild_id','role_id'],
  punishments:['id','guild_id','user_id','role_id','moderator_id','reason','created_at','expires_at','finished','finished_at'],
  events:['id','guild_id','user_id','kind','moderator_id','reason','created_at','expires_at','recorded_at'],
  timed_bans:['id','guild_id','user_id','moderator_id','reason','created_at','expires_at','status','finished_at'],
  audit_events:['id','guild_id','user_id','kind','moderator_id','reason','created_at','expires_at','delivered','delivered_at'],
- moderation_operations:['id','guild_id','user_id','moderator_id','kind','reason','role_id','created_at','expires_at','status','resolved_at']
+ moderation_operations:['id','guild_id','user_id','moderator_id','kind','reason','role_id','created_at','expires_at','status','resolved_at'],
+ voice_rates:['guild_id','rate_milli'],voice_accounts:['guild_id','user_id','point_units','time_ms','tokens','session_id','credit_seq'],bot_admin_roles:['guild_id','role_id']
 };
-const nullableColumns:Record<Table,string[]>={migration_state:[],config:['log_channel','rejoin_channel','expiry_channel'],staff_roles:[],punishments:['expires_at','finished_at'],events:['expires_at','recorded_at'],timed_bans:['finished_at'],audit_events:['expires_at','delivered_at'],moderation_operations:['role_id','expires_at','resolved_at']};
+const nullableColumns:Record<Table,string[]>={migration_state:[],config:['log_channel','rejoin_channel','expiry_channel'],staff_roles:[],punishments:['expires_at','finished_at'],events:['expires_at','recorded_at'],timed_bans:['finished_at'],audit_events:['expires_at','delivered_at'],moderation_operations:['role_id','expires_at','resolved_at'],voice_rates:[],voice_accounts:[],bot_admin_roles:[]};
 function expectedType(table:Table,name:string):string{
  if(name==='id' && table==='migration_state')return 'integer';
  if(name==='id' && (table==='punishments'||table==='events'))return 'bigint';
- if(['finished','delivered'].includes(name))return 'integer';
- if(['completed_at','created_at','expires_at','finished_at','resolved_at','recorded_at','delivered_at'].includes(name))return 'bigint';
+ if(['finished','delivered','rate_milli'].includes(name))return 'integer';
+ if(['completed_at','created_at','expires_at','finished_at','resolved_at','recorded_at','delivered_at','point_units','time_ms','tokens','credit_seq'].includes(name))return 'bigint';
  return 'text';
 }
 async function verifySchema(sql:SQL){
@@ -51,7 +53,7 @@ async function writeBackup(sql:SQL,directory:string,now:number):Promise<string>{
  let completed=false;
  try{
   async function write(value:unknown){const line=JSON.stringify(value)+'\n';hash.update(line);await handle.writeFile(line);}
-  await write({type:'header',version:1,created_at:now});
+  await write({type:'header',version:2,created_at:now});
   for(const table of tables){let count=0;let cursor:unknown[]|undefined;const keys=primaryKeys[table];while(true){
    const where=cursor?`WHERE (${keys.join(',')}) > (${keys.map((_,i)=>'$'+(i+1)).join(',')})`:'';
    const rows=(await sql.query(`SELECT * FROM bot_private.${table} ${where} ORDER BY ${keys.join(',')} LIMIT 500`,cursor)).rows;
@@ -68,15 +70,15 @@ async function writeBackup(sql:SQL,directory:string,now:number):Promise<string>{
 
 type BackupLine={type:string;version?:number;table?:unknown;row?:unknown;count?:number;sha256?:string;last_value?:unknown;is_called?:unknown};
 async function inspectBackup(path:string,onRow?:(table:Table,row:Record<string,unknown>)=>Promise<void>):Promise<Map<Table,{lastValue:string;isCalled:boolean}>>{
- const hash=createHash('sha256');const seen=new Set<Table>();let active:Table|undefined;let count=0;let header=false,footer=false;
+ const hash=createHash('sha256');const seen=new Set<Table>();let active:Table|undefined;let count=0;let header=false,footer=false;let required:readonly string[]=tables;
  const sequences=new Map<Table,{lastValue:string;isCalled:boolean}>();
  const lines=createInterface({input:createReadStream(path,{encoding:'utf8'}),crlfDelay:Infinity});
  for await(const line of lines){if(footer)throw new Error('Backup contains data after footer');let item:BackupLine;
   try{item=JSON.parse(line) as BackupLine;}catch{throw new Error('Invalid backup JSON');}
-  if(item.type==='footer'){if(!header||active||seen.size!==tables.length||sequences.size!==2||item.sha256!==hash.digest('hex'))throw new Error('Incomplete or corrupt backup');footer=true;continue;}
+  if(item.type==='footer'){if(!header||active||seen.size!==required.length||sequences.size!==2||item.sha256!==hash.digest('hex'))throw new Error('Incomplete or corrupt backup');footer=true;continue;}
   hash.update(line+'\n');
-  if(item.type==='header'){if(header||item.version!==1)throw new Error('Unsupported backup header');header=true;continue;}
-  if(!header||!isTable(item.table))throw new Error('Invalid backup table');
+  if(item.type==='header'){if(header||(item.version!==1&&item.version!==2))throw new Error('Unsupported backup header');required=item.version===1?legacyTables:tables;header=true;continue;}
+  if(!header||!isTable(item.table)||!required.includes(item.table))throw new Error('Invalid backup table');
   if(item.type==='row'){
    if(seen.has(item.table)||(active && active!==item.table)||!item.row||typeof item.row!=='object'||Array.isArray(item.row))throw new Error('Invalid backup row');
    active=item.table;count++;if(onRow)await onRow(item.table,item.row as Record<string,unknown>);
@@ -84,7 +86,7 @@ async function inspectBackup(path:string,onRow?:(table:Table,row:Record<string,u
    if(seen.has(item.table)||(active && active!==item.table)||item.count!==count)throw new Error('Invalid backup table count');
    seen.add(item.table);active=undefined;count=0;
   }else if(item.type==='sequence'){
-   if(active||seen.size!==tables.length||!['punishments','events'].includes(item.table)||sequences.has(item.table)||typeof item.last_value!=='string'||!/^\d+$/.test(item.last_value)||typeof item.is_called!=='boolean')throw new Error('Invalid backup sequence');
+   if(active||seen.size!==required.length||!['punishments','events'].includes(item.table)||sequences.has(item.table)||typeof item.last_value!=='string'||!/^\d+$/.test(item.last_value)||typeof item.is_called!=='boolean')throw new Error('Invalid backup sequence');
    sequences.set(item.table,{lastValue:item.last_value,isCalled:item.is_called});
   }else throw new Error('Invalid backup record');
  }

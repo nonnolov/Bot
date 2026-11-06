@@ -18,3 +18,18 @@ test('SQL editor import preserves hostile-looking text and refuses a second impo
   await assert.rejects(sql.exec(script));
  }finally{input.close();await sql.close();rmSync(dir,{recursive:true,force:true});}
 });
+test('SQL import refuses targets that already contain points, rates, or bot administrator roles',async()=>{
+ const dir=mkdtempSync('/tmp/bot-sql-test-');const path=join(dir,'db.sqlite');const source=new Store(path);source.close();
+ const input=new DatabaseSync(path,{readOnly:true});const sql=new PGlite();
+ try{
+  await PostgresStore.create(sql);const script=generateMigrationSql(input);
+  for(const [table,insert] of [
+   ['voice_rates',"INSERT INTO bot_private.voice_rates(guild_id,rate_milli) VALUES('g',500)"],
+   ['voice_accounts',"INSERT INTO bot_private.voice_accounts(guild_id,user_id,session_id) VALUES('g','u','session')"],
+   ['bot_admin_roles',"INSERT INTO bot_private.bot_admin_roles(guild_id,role_id) VALUES('g','r')"]
+  ]){
+   await sql.query(insert);await assert.rejects(sql.exec(script),new RegExp(`Target table ${table} is not empty`));
+   await sql.query('ROLLBACK');await sql.query(`DELETE FROM bot_private.${table}`);
+  }
+ }finally{input.close();await sql.close();rmSync(dir,{recursive:true,force:true});}
+});

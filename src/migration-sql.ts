@@ -14,7 +14,7 @@ function typeFor(table:string,column:string):'text'|'integer'|'bigint'{
 }
 export function generateMigrationSql(source:DatabaseSync):string {
  const out=["BEGIN;", "SET LOCAL standard_conforming_strings = on;", "DO $guard$ BEGIN IF NOT pg_try_advisory_xact_lock(1566438,560707462) THEN RAISE EXCEPTION 'A bot instance holds the database lock'; END IF; END $guard$;", 'CREATE SCHEMA IF NOT EXISTS bot_private;', 'REVOKE ALL ON SCHEMA bot_private FROM PUBLIC;', 'SET LOCAL search_path TO bot_private;',schema];
- for(const table of ['migration_state','moderation_operations',...Object.keys(tables)])out.push(`DO $guard$ BEGIN IF EXISTS (SELECT 1 FROM ${table}) THEN RAISE EXCEPTION 'Target table ${table} is not empty'; END IF; END $guard$;`);
+ for(const table of ['migration_state','moderation_operations','voice_rates','voice_accounts','bot_admin_roles',...Object.keys(tables)])out.push(`DO $guard$ BEGIN IF EXISTS (SELECT 1 FROM ${table}) THEN RAISE EXCEPTION 'Target table ${table} is not empty'; END IF; END $guard$;`);
  for(const [table,columns] of Object.entries(tables)){
   const fields=columns.join(',');const rows=source.prepare(`SELECT ${fields} FROM ${table}`).all() as Record<string,unknown>[];
   const values=rows.map(row=>`(${columns.map(c=>literal(row[c],typeFor(table,c))).join(',')})`);
