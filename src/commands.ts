@@ -3,6 +3,7 @@ const base=(name:string,description:string,permission:bigint|null)=>new SlashCom
 export const commands=[
  base('ซื้อลอตเตอรี่','ซื้อเลขสองหลัก หรือให้บอทสุ่มเลข',null).addStringOption(x=>x.setName('เลข').setDescription('เลข 00–99; เว้นว่างเพื่อสุ่ม').setMinLength(2).setMaxLength(2)),
  base('ลอตเตอรี่','ตรวจลอตเตอรี่และผลล่าสุด',null),
+ base('สร้างตู้ลอตเตอรี่','สร้างตู้ลอตเตอรี่ในห้องที่เลือก',null).addChannelOption(x=>x.setName('ห้อง').setDescription('ห้องที่จะวางตู้ลอตเตอรี่').addChannelTypes(ChannelType.GuildText).setRequired(true)),
  base('ตั้งค่าลอตเตอรี่','ตั้งห้องประกาศ ราคา และรางวัลลอตเตอรี่',null)
   .addChannelOption(x=>x.setName('ห้องประกาศ').setDescription('ห้องประกาศผลลอตเตอรี่').addChannelTypes(ChannelType.GuildText).setRequired(true))
   .addIntegerOption(x=>x.setName('ราคา').setDescription('เหรียญต่อใบ').setMinValue(1).setMaxValue(1000000))

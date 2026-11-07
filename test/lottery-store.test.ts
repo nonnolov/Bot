@@ -42,6 +42,13 @@ test('a stale announcement channel does not debit a buyer',async()=>{
   await assert.rejects(store.buy(freshId(95),'g','u','12',()=>0,'old'),/ห้องประกาศเปลี่ยน/);assert.equal(BigInt((await sql.query<{tokens:string}>("SELECT tokens FROM bot_private.voice_accounts WHERE guild_id='g'")).rows[0].tokens),1n);
  }finally{await sql.close();}
 });
+test('a changed price or reward invalidates a previously displayed purchase quote',async()=>{
+ const sql=new PGlite();try{await PostgresStore.create(sql);await sql.query("INSERT INTO bot_private.lottery_settings(guild_id,channel_id,price,reward) VALUES('g','c',2,50)");await sql.query("INSERT INTO bot_private.voice_accounts(guild_id,user_id,tokens,session_id) VALUES('g','u',5,'s')");const store=new LotteryStore(fn=>sql.transaction(fn));
+  await assert.rejects(store.buy(freshId(105),'g','u','12',()=>0,'c',{price:1,reward:50}),/เปลี่ยน/);
+  await assert.rejects(store.buy(freshId(106),'g','u','12',()=>0,'c',{price:2,reward:40}),/เปลี่ยน/);
+  assert.equal(BigInt((await sql.query<{tokens:string}>("SELECT tokens FROM bot_private.voice_accounts WHERE guild_id='g'")).rows[0].tokens),5n);
+ }finally{await sql.close();}
+});
 test('random selection samples only numbers not already bought by the member',async()=>{
  const sql=new PGlite();try{await PostgresStore.create(sql);await sql.query("INSERT INTO bot_private.lottery_settings(guild_id,channel_id,price,reward) VALUES('g','c',1,50)");await sql.query("INSERT INTO bot_private.voice_accounts(guild_id,user_id,tokens,session_id) VALUES('g','u',2,'s')");
   const store=new LotteryStore(fn=>sql.transaction(fn));assert.equal((await store.buy(freshId(96),'g','u',null,()=>0)).number,'00');assert.equal((await store.buy(freshId(97),'g','u',null,()=>0)).number,'01');

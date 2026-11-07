@@ -21,10 +21,11 @@ export class LotteryStore{
   if(!guild||!channel||(price!==undefined&&(!Number.isSafeInteger(price)||price<1||price>1000000))||(reward!==undefined&&(!Number.isSafeInteger(reward)||reward<1||reward>1000000)))throw new LotteryExpectedError('การตั้งค่าลอตเตอรี่ไม่ถูกต้อง');
   return this.transaction(async sql=>{await sql.query('INSERT INTO bot_private.lottery_settings(guild_id,channel_id,price,reward) VALUES($1,$2,COALESCE($3::integer,1),COALESCE($4::integer,50)) ON CONFLICT(guild_id) DO UPDATE SET channel_id=EXCLUDED.channel_id,price=COALESCE($3::integer,lottery_settings.price),reward=COALESCE($4::integer,lottery_settings.reward)',[guild,channel,price??null,reward??null]);const now=await databaseNow(sql);const round=await ensureRounds(sql,guild,channel,now);await sql.query("UPDATE bot_private.lottery_rounds SET channel_id=$3 WHERE guild_id=$1 AND draw_date=$2 AND status='open' AND cutoff>$4",[guild,round.date,channel,now]);});
  }
- async buy(id:string,guild:string,user:string,number:string|null,random: (max:number)=>number=randomInt,expectedChannel?:string){
+ async buy(id:string,guild:string,user:string,number:string|null,random: (max:number)=>number=randomInt,expectedChannel?:string,quote?:{price:number;reward:number}){
   assertFreshInteraction(id);if(number!==null)lotteryNumber(number);if(!guild||!user)throw new LotteryExpectedError('ข้อมูลผู้ซื้อไม่ถูกต้อง');
   return this.transaction(async sql=>{
    const settings=(await sql.query('SELECT * FROM bot_private.lottery_settings WHERE guild_id=$1 FOR UPDATE',[guild])).rows[0];if(!settings)throw new LotteryExpectedError('ยังไม่ได้ตั้งค่าลอตเตอรี่');
+   if(quote&&(Number(settings.price)!==quote.price||Number(settings.reward)!==quote.reward))throw new LotteryExpectedError('ราคา หรือรางวัลเปลี่ยน กรุณาเปิดฟอร์มใหม่');
    if(expectedChannel!==undefined&&settings.channel_id!==expectedChannel)throw new LotteryExpectedError('ห้องประกาศเปลี่ยน กรุณาลองซื้อใหม่');
    const prior=(await sql.query('SELECT t.*,r.cutoff FROM bot_private.lottery_tickets t JOIN bot_private.lottery_rounds r ON r.guild_id=t.guild_id AND r.draw_date=t.draw_date WHERE t.id=$1',[id])).rows[0];
    if(prior){if(prior.guild_id!==guild||prior.user_id!==user||(number!==null&&prior.number!==number))throw new LotteryExpectedError('รหัสรายการไม่ตรงกัน');return ticketRow(prior);}

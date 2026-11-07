@@ -1,6 +1,6 @@
 import { banMatches } from './timed-ban.js';
 import { classifyAudit } from './audit.js';
-import type { Guild, GuildMember, ChatInputCommandInteraction } from 'discord.js';
+import type { Guild, GuildMember, ChatInputCommandInteraction, ModalSubmitInteraction, ButtonInteraction } from 'discord.js';
 import type { Punishment } from './store.js';
 import { connectDatabase } from './database.js';
 import { createHealthServer } from './health.js';
@@ -26,7 +26,7 @@ import {GachaExchange} from './gacha-exchange.js';
 import {GachaStore,GachaExpectedError,type GachaConfig} from './gacha-store.js';
 import {hasUnsafeRoleOverwrite} from './gacha-role-safety.js';
 import {LotteryStore,LotteryExpectedError} from './lottery-store.js';
-import {lotteryImage,lotteryReceipt,lotteryWallet,lotteryResult} from './lottery-ui.js';
+import {lotteryImage,lotteryReceipt,lotteryWallet,lotteryResult,lotteryPanel,lotteryBuyModal} from './lottery-ui.js';
 import {parseHourlyRate} from './voice-points-store.js';
 import {performance} from 'node:perf_hooks';
 import {randomInt} from 'node:crypto';
@@ -73,6 +73,12 @@ async function isPunishmentRole(guild:string,role:string){if((await db.config(gu
 async function hasRoleGrants(guild:Guild,roleId:string){const channels=await guild.channels.fetch();const allowances:bigint[]=[];for(const channel of channels.values()){if(channel&&'permissionOverwrites' in channel){const overwrite=channel.permissionOverwrites.cache.get(roleId);if(overwrite)allowances.push(overwrite.allow.bitfield);}}return hasUnsafeRoleOverwrite(allowances);}
 async function textChannel(guild:Guild,id:string){const c=await guild.channels.fetch(id);if(!c||c.type!==ChannelType.GuildText)throw new Error('ไม่พบห้องข้อความที่ตั้งค่าไว้');return c;}
 async function lotteryChannel(guild:Guild,id:string){const channel=await guild.channels.fetch(id,{force:true});if(!channel||channel.type!==ChannelType.GuildText)throw new LotteryExpectedError('ไม่พบห้องประกาศลอตเตอรี่');await guild.roles.fetch();const bot=await guild.members.fetchMe({force:true});if(!channel.permissionsFor(bot).has([PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.EmbedLinks,PermissionFlagsBits.AttachFiles]))throw new LotteryExpectedError('ห้องประกาศไม่พร้อมใช้งาน กรุณาแจ้งผู้ดูแล');return {channel,bot};}
+async function purchaseLottery(i:ChatInputCommandInteraction<'cached'>|ModalSubmitInteraction<'cached'>,number:string|null,quote?:{price:number;reward:number}){let attempted=false;try{
+ if(number!==null&&!/^\d{2}$/.test(number))throw new LotteryExpectedError('กรุณาระบุเลขสองหลัก 00–99');const settings=await lotteryStore.settings(i.guild.id);if(!settings)throw new LotteryExpectedError('ยังไม่ได้ตั้งค่าลอตเตอรี่');await lotteryChannel(i.guild,settings.channel);
+ attempted=true;const ticket=await lotteryStore.buy(i.id,i.guild.id,i.user.id,number,randomInt,settings.channel,quote);const account=await voiceConnection.store.account(i.guild.id,i.user.id);const emoji=gachaEmojis(i.guild,i.appPermissions?.has(PermissionFlagsBits.UseExternalEmojis)??false);
+ await i.editReply({embeds:[lotteryReceipt({...ticket,coins:account.tokens},emoji)],files:[lotteryImage],allowedMentions:{parse:[]}});
+ }catch(error){console.error('Lottery purchase failed:',error);await i.editReply(error instanceof LotteryExpectedError?`ซื้อไม่ได้: ${error.message}`:attempted?'ยังยืนยันผลการซื้อไม่ได้ กรุณาใช้ /ลอตเตอรี่ ตรวจเลขและยอดก่อนซื้อซ้ำ':`ซื้อไม่ได้: ${error instanceof Error?error.message:'กรุณาลองใหม่'}`);}}
+async function showLotteryWallet(i:ChatInputCommandInteraction<'cached'>|ButtonInteraction<'cached'>){try{const data=await lotteryStore.tickets(i.guild.id,i.user.id);const emoji=gachaEmojis(i.guild,i.appPermissions?.has(PermissionFlagsBits.UseExternalEmojis)??false);await i.editReply({embeds:[lotteryWallet({date:data.round.date,cutoff:data.round.cutoff,tickets:data.tickets as {number:string;reward:number}[],latest:data.latest},emoji.point)],files:[lotteryImage],allowedMentions:{parse:[]}});}catch(error){console.error('Lottery wallet failed:',error);await i.editReply('ไม่สามารถตรวจลอตเตอรี่ได้ กรุณาลองใหม่');}}
 async function panelFor(guild:Guild,channel:Awaited<ReturnType<typeof textChannel>>,listChannel:string,price:number){const me=await guild.members.fetchMe();const external=channel.permissionsFor(me).has(PermissionFlagsBits.UseExternalEmojis);return gachaPanel(guild.id,listChannel,price,{roll:pointsEmoji(guild,external,'1223546497199509534','🎲'),token:pointsEmoji(guild,external,'1223564487248842772','💎'),point:pointsEmoji(guild,external,'1223563908409720884','💰')});}
 async function removeGachaMessage(guild:Guild,channelId?:string,messageId?:string){if(!channelId||!messageId)return;try{const channel=await textChannel(guild,channelId);const message=await channel.messages.fetch(messageId);if(message.author.id!==client.user?.id)throw new Error('ข้อความตู้กาชาไม่ใช่ของบอท');await message.delete();}catch(error){if(![10003,10008].includes((error as {code?:number}).code??0))throw error;}}
 async function findGachaMessage(channel:Awaited<ReturnType<typeof textChannel>>,kind:'panel'|'list'){
@@ -121,6 +127,15 @@ client.on(Events.GuildMemberAdd,async member=>{try{for(const p of await db.activ
 const pendingForms=new Map<string,{guild:string;actor:string;target:string;roles:{id:string;name:string}[]}>();
 client.on(Events.InteractionCreate,async interaction=>{
  if (!interaction.inCachedGuild()) return;
+ if(interaction.isButton()&&interaction.customId==='lottery_panel_buy'){
+  try{const settings=await lotteryStore.settings(interaction.guild.id);if(!settings)throw new LotteryExpectedError('ยังไม่ได้ตั้งค่าลอตเตอรี่');await interaction.showModal(lotteryBuyModal(settings.price,settings.reward));}
+  catch(error){console.error('Lottery form failed:',error);if(!interaction.replied&&!interaction.deferred)await interaction.reply({content:error instanceof LotteryExpectedError?error.message:'ไม่สามารถเปิดฟอร์มได้ กรุณาลองใหม่',flags:MessageFlags.Ephemeral});}return;
+ }
+ if(interaction.isButton()&&interaction.customId==='lottery_panel_wallet'){await interaction.deferReply({flags:MessageFlags.Ephemeral});await showLotteryWallet(interaction);return;}
+ if(interaction.isModalSubmit()&&interaction.customId.startsWith('lottery_buy:')){
+  await interaction.deferReply({flags:MessageFlags.Ephemeral});const match=/^lottery_buy:(\d{1,7}):(\d{1,7})$/.exec(interaction.customId);if(!match){await interaction.editReply('ฟอร์มไม่ถูกต้อง กรุณาเปิดใหม่');return;}
+  const input=interaction.fields.fields.has('number')?(interaction.fields.getTextInputValue('number')??'').trim():'';await purchaseLottery(interaction,input||null,{price:Number(match[1]),reward:Number(match[2])});return;
+ }
  if(interaction.isButton()&&['gacha_roll','gacha_balance','gacha_exchange'].includes(interaction.customId)){
   try{const settings=await gachaStore.settings(interaction.guild.id);if(settings.panelPending||settings.panelMessage!==interaction.message.id||settings.panelChannel!==interaction.channelId){await interaction.reply({content:'ตู้กาชานี้ไม่ได้ใช้งานแล้ว กรุณาใช้ตู้ปัจจุบัน',ephemeral:true});return;}}
   catch(error){console.error('Gacha panel validation failed:',error);await interaction.reply({content:'ไม่สามารถตรวจสอบตู้กาชาได้ กรุณาลองใหม่ภายหลัง',ephemeral:true});return;}
@@ -260,17 +275,9 @@ client.on(Events.InteractionCreate,async interaction=>{
  }
 });
 client.on(Events.InteractionCreate,async interaction=>{if(!interaction.isChatInputCommand()||!interaction.inCachedGuild())return;const i:ChatInputCommandInteraction<'cached'>=interaction;
- if(i.commandName==='ซื้อลอตเตอรี่'){
-  await i.deferReply({flags:MessageFlags.Ephemeral});let attempted=false;try{
-   const number=i.options.getString('เลข');if(number!==null&&!/^\d{2}$/.test(number))throw new LotteryExpectedError('กรุณาระบุเลขสองหลัก 00–99');
-   const settings=await lotteryStore.settings(i.guild.id);if(!settings)throw new LotteryExpectedError('ยังไม่ได้ตั้งค่าลอตเตอรี่');await lotteryChannel(i.guild,settings.channel);
-   attempted=true;const ticket=await lotteryStore.buy(i.id,i.guild.id,i.user.id,number,randomInt,settings.channel);const account=await voiceConnection.store.account(i.guild.id,i.user.id);
-   const emoji=gachaEmojis(i.guild,i.appPermissions?.has(PermissionFlagsBits.UseExternalEmojis)??false);
-   await i.editReply({embeds:[lotteryReceipt({...ticket,coins:account.tokens},emoji)],files:[lotteryImage],allowedMentions:{parse:[]}});
-  }catch(error){console.error('Lottery purchase failed:',error);await i.editReply(error instanceof LotteryExpectedError?`ซื้อไม่ได้: ${error.message}`:attempted?'ยังยืนยันผลการซื้อไม่ได้ กรุณาใช้ /ลอตเตอรี่ ตรวจเลขและยอดก่อนซื้อซ้ำ':`ซื้อไม่ได้: ${error instanceof Error?error.message:'กรุณาลองใหม่'}`);}return;
- }
+ if(i.commandName==='ซื้อลอตเตอรี่'){await i.deferReply({flags:MessageFlags.Ephemeral});await purchaseLottery(i,i.options.getString('เลข'));return;}
  if(i.commandName==='ลอตเตอรี่'){
-  await i.deferReply({flags:MessageFlags.Ephemeral});try{const data=await lotteryStore.tickets(i.guild.id,i.user.id);const emoji=gachaEmojis(i.guild,i.appPermissions?.has(PermissionFlagsBits.UseExternalEmojis)??false);await i.editReply({embeds:[lotteryWallet({date:data.round.date,cutoff:data.round.cutoff,tickets:data.tickets as {number:string;reward:number}[],latest:data.latest},emoji.point)],files:[lotteryImage],allowedMentions:{parse:[]}});}catch(error){console.error('Lottery wallet failed:',error);await i.editReply('ไม่สามารถตรวจลอตเตอรี่ได้ กรุณาลองใหม่');}return;
+  await i.deferReply({flags:MessageFlags.Ephemeral});await showLotteryWallet(i);return;
  }
  if(i.commandName==='แต้ม'){
   await i.deferReply();let snapshot:Awaited<ReturnType<typeof voiceTracker.snapshot>>;
@@ -282,7 +289,11 @@ client.on(Events.InteractionCreate,async interaction=>{if(!interaction.isChatInp
  if(i.commandName==='เรียก'){try{if(!i.memberPermissions.has(PermissionFlagsBits.ModerateMembers))throw new Error('ไม่มีสิทธิ์จัดการสมาชิก');const user=i.options.getUser('ผู้ใช้',true);await i.showModal(summonsModal(user.id,i.user.id));}catch(e){console.error('Summons form failed:',e);if(!i.replied&&!i.deferred)await i.reply({content:`เกิดข้อผิดพลาด: ${e instanceof Error?e.message:'ไม่ทราบสาเหตุ'}`,ephemeral:true});}return;}
  if(i.commandName==='ลงโทษ') {await i.deferReply({ephemeral:true});try {await checkStaff(i.member);const user=i.options.getUser('ผู้ใช้',true);const roles=(await db.config(i.guild.id)).roles.flatMap(id=>{const role=i.guild.roles.cache.get(id);return role?[{id:role.id,name:role.name}]:[]});const context=i.id;pendingForms.set(context,{guild:i.guild.id,actor:i.user.id,target:user.id,roles});setTimeout(()=>pendingForms.delete(context),15*60_000).unref();await i.editReply({...actionPicker(user.id,i.user.id,context),allowedMentions:{parse:[]}});}catch(e){console.error('Form failed:',e);await i.editReply(`เกิดข้อผิดพลาด: ${e instanceof Error?e.message:'ไม่ทราบสาเหตุ'}`);}return;}
  await i.deferReply({ephemeral:true});let actionAttempted=false;try{const g=i.guild;const actor=await g.members.fetch({user:i.user.id,force:true});const config=await db.config(g.id);const name=i.commandName;
- if(['ตั้งค่า','ตั้งค่าฝากบอก','ตั้งยศลงโทษ','ตั้งยศทีมงาน','ลบยศทีมงาน','ตั้งค่าห้องหมดโทษ','ตั้งค่าอัตราแต้ม','ตั้งค่ากาชา','ตั้งค่าทียร์','ลบทียร์','ตั้งยศกาชา','ลบยศกาชา','ตั้งราคากาชา','ตั้งการันตีกาชา','ตั้งค่าลอตเตอรี่'].includes(name))await checkBotAdmin(actor);
+ if(['ตั้งค่า','ตั้งค่าฝากบอก','ตั้งยศลงโทษ','ตั้งยศทีมงาน','ลบยศทีมงาน','ตั้งค่าห้องหมดโทษ','ตั้งค่าอัตราแต้ม','ตั้งค่ากาชา','ตั้งค่าทียร์','ลบทียร์','ตั้งยศกาชา','ลบยศกาชา','ตั้งราคากาชา','ตั้งการันตีกาชา','ตั้งค่าลอตเตอรี่','สร้างตู้ลอตเตอรี่'].includes(name))await checkBotAdmin(actor);
+ if(name==='สร้างตู้ลอตเตอรี่'){
+  const settings=await lotteryStore.settings(g.id);if(!settings)throw new LotteryExpectedError('กรุณาใช้ /ตั้งค่าลอตเตอรี่ ก่อน');await lotteryChannel(g,settings.channel);
+  const channel=await textChannel(g,i.options.getChannel('ห้อง',true).id);const bot=await g.members.fetchMe({force:true});if(!channel.permissionsFor(bot).has([PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.EmbedLinks,PermissionFlagsBits.AttachFiles]))throw new Error('บอทต้องเห็นห้อง ส่งข้อความ ฝังลิงก์ และแนบไฟล์ได้');await channel.send(lotteryPanel());await i.editReply('สร้างตู้ลอตเตอรี่แล้ว');return;
+ }
  if(name==='ตั้งค่าลอตเตอรี่'){
   const {channel}=await lotteryChannel(g,i.options.getChannel('ห้องประกาศ',true).id);
   await lotteryStore.configure(g.id,channel.id,i.options.getInteger('ราคา')??undefined,i.options.getInteger('รางวัล')??undefined);await i.editReply('ตั้งค่าลอตเตอรี่แล้ว ออกรางวัลทุกวันเวลา 20:00 น. ตามเวลาไทย');void runLottery();return;
