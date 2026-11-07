@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {gachaPanel,gachaResult,gachaBalance,gachaExchangeModal} from '../src/gacha-ui.js';
+import {gachaPanel,gachaResult,gachaBalance,gachaExchangeModal,gachaExchangeSuccess} from '../src/gacha-ui.js';
 test('gacha panel links to configured role-list channel and uses chosen banner',()=>{
  const panel=gachaPanel('123','456',5);const buttons=panel.components[0].toJSON().components;
  assert.equal(buttons[0].style,3);assert.equal(buttons[1].style,1);assert.equal(buttons[2].style,4);
@@ -10,6 +10,15 @@ test('balance and exchange modal show the agreed fields and request a whole amou
  const e=gachaBalance({user:'123',avatar:'https://cdn.discordapp.com/embed/avatars/0.png',points:30600000000n,coins:10n,price:5,remaining:4}).toJSON();
  assert.ok(e.description?.includes('<@123>'));assert.ok(e.fields?.some(f=>f.value==='**8.5 แต้ม**'));assert.ok(e.fields?.some(f=>f.value==='**2 ครั้ง**'));
  const m=gachaExchangeModal().toJSON();assert.equal(m.custom_id,'gacha_exchange_form');assert.equal(m.components.length,1);
+});
+test('gacha embeds use supplied accessible emoji and safe fallbacks',()=>{
+ const data={user:'123',avatar:'https://cdn.discordapp.com/embed/avatars/0.png',points:0n,coins:0n,price:5,remaining:4};
+ const fallback=gachaBalance(data).toJSON();assert.ok(fallback.fields?.every(f=>!f.name.includes('<:')));
+ const emojis={point:'<:uang:1223563908409720884>',token:'💎',roll:'🎲',guarantee:'🌸',tier:'💠',status:'✅'};
+ assert.ok(gachaBalance(data,emojis).toJSON().fields?.[0].name.startsWith(emojis.point));
+ assert.ok(gachaExchangeSuccess(1,0n,1n,emojis).toJSON().fields?.[0].name.startsWith(emojis.point));
+ const result=gachaResult({user:'123',avatar:data.avatar,tier:'Epic',role:'456',rate:1500,remaining:5,coins:5n,price:5,duplicate:true,guaranteed:true},emojis).toJSON();
+ assert.ok(result.fields?.some(f=>f.name.startsWith('🌸')));
 });
 test('result displays the tier rate, member avatar, pity and duplicate status',()=>{
  const e=gachaResult({user:'123',avatar:'https://cdn.discordapp.com/embed/avatars/0.png',tier:'Epic',role:'456',rate:1500,remaining:5,coins:5n,price:5,duplicate:true,guaranteed:true}).toJSON();
