@@ -26,7 +26,10 @@ test('SQL import refuses targets that already contain points, rates, or bot admi
   for(const [table,insert] of [
    ['voice_rates',"INSERT INTO bot_private.voice_rates(guild_id,rate_milli) VALUES('g',500)"],
    ['voice_accounts',"INSERT INTO bot_private.voice_accounts(guild_id,user_id,session_id) VALUES('g','u','session')"],
-   ['bot_admin_roles',"INSERT INTO bot_private.bot_admin_roles(guild_id,role_id) VALUES('g','r')"]
+   ['bot_admin_roles',"INSERT INTO bot_private.bot_admin_roles(guild_id,role_id) VALUES('g','r')"],
+   ['lottery_settings',"INSERT INTO bot_private.lottery_settings(guild_id,channel_id,price,reward) VALUES('g','c',1,50)"],
+   ['lottery_rounds',"INSERT INTO bot_private.lottery_rounds(guild_id,draw_date,cutoff,channel_id) VALUES('g','2026-11-07',1,'c')"],
+   ['lottery_tickets',"INSERT INTO bot_private.lottery_tickets(id,guild_id,draw_date,user_id,number,price,reward,created_at) VALUES('t','g','2026-11-07','u','01',1,50,1)"]
   ]){
    await sql.query(insert);await assert.rejects(sql.exec(script),new RegExp(`Target table ${table} is not empty`));
    await sql.query('ROLLBACK');await sql.query(`DELETE FROM bot_private.${table}`);

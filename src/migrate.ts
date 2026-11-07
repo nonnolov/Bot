@@ -11,7 +11,7 @@ export const tables={
 export async function migrateSnapshot(source:DatabaseSync,sql:SQL):Promise<Record<string,number>>{
  const counts:Record<string,number>={};await sql.query('BEGIN');
  try{
-  for(const table of ['migration_state','moderation_operations','voice_rates','voice_accounts','bot_admin_roles','gacha_settings','gacha_exchanges','gacha_pity','gacha_draws']){const existing=await sql.query(`SELECT COUNT(*) AS count FROM ${table}`);if(Number(existing.rows[0].count)!==0)throw new Error(`Target table ${table} is not empty`);}
+  for(const table of ['migration_state','moderation_operations','voice_rates','voice_accounts','bot_admin_roles','gacha_settings','gacha_exchanges','gacha_pity','gacha_draws','lottery_settings','lottery_rounds','lottery_tickets']){const existing=await sql.query(`SELECT COUNT(*) AS count FROM ${table}`);if(Number(existing.rows[0].count)!==0)throw new Error(`Target table ${table} is not empty`);}
   for(const [table,columns] of Object.entries(tables)){
    const existing=await sql.query(`SELECT COUNT(*) AS count FROM ${table}`);if(Number(existing.rows[0].count)!==0)throw new Error(`Target table ${table} is not empty`);
    const fields=columns.join(',');const rows=source.prepare(`SELECT ${fields} FROM ${table}`).all() as Record<string,unknown>[];

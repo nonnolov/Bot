@@ -1,6 +1,24 @@
 import { SlashCommandBuilder, PermissionFlagsBits, ChannelType } from 'discord.js';
 const base=(name:string,description:string,permission:bigint|null)=>new SlashCommandBuilder().setName(name).setDescription(description).setDefaultMemberPermissions(permission).setDMPermission(false);
 export const commands=[
+ base('ซื้อลอตเตอรี่','ซื้อเลขสองหลัก หรือให้บอทสุ่มเลข',null).addStringOption(x=>x.setName('เลข').setDescription('เลข 00–99; เว้นว่างเพื่อสุ่ม').setMinLength(2).setMaxLength(2)),
+ base('ลอตเตอรี่','ตรวจลอตเตอรี่และผลล่าสุด',null),
+ base('ตั้งค่าลอตเตอรี่','ตั้งห้องประกาศ ราคา และรางวัลลอตเตอรี่',null)
+  .addChannelOption(x=>x.setName('ห้องประกาศ').setDescription('ห้องประกาศผลลอตเตอรี่').addChannelTypes(ChannelType.GuildText).setRequired(true))
+  .addIntegerOption(x=>x.setName('ราคา').setDescription('เหรียญต่อใบ').setMinValue(1).setMaxValue(1000000))
+  .addIntegerOption(x=>x.setName('รางวัล').setDescription('แต้มต่อใบที่ถูกรางวัล').setMinValue(1).setMaxValue(1000000)),
+ base('รายการลอตเตอรี่ค้าง','ดูงวดที่รอตรวจสอบ',PermissionFlagsBits.Administrator).addStringOption(x=>x.setName('หลังงวด').setDescription('วันที่หน้าก่อน YYYY-MM-DD')),
+ base('จัดการลอตเตอรี่ค้าง','ยืนยันหรือส่งประกาศใหม่หลังตรวจสอบ',PermissionFlagsBits.Administrator)
+  .addStringOption(x=>x.setName('งวด').setDescription('วันที่งวด YYYY-MM-DD').setRequired(true))
+  .addStringOption(x=>x.setName('ผล').setDescription('ตรวจสอบห้องประกาศก่อนเลือก').setRequired(true).addChoices({name:'ยืนยันว่าประกาศแล้ว',value:'sent'},{name:'ยังไม่ประกาศ ให้ลองส่งใหม่',value:'retry'})),
+ base('กู้ลอตเตอรี่งวด','จัดการข้อมูลในไฟล์สำรองหลังตรวจสอบ',PermissionFlagsBits.Administrator)
+  .addStringOption(x=>x.setName('งวด').setDescription('วันที่งวด YYYY-MM-DD').setRequired(true))
+  .addStringOption(x=>x.setName('ผล').setDescription('ตรวจผลเดิมก่อนเลือก').setRequired(true).addChoices({name:'ยืนยันเลขเดิมที่ตรวจสอบแล้ว',value:'confirm'},{name:'คืนเหรียญผู้ซื้อ',value:'refund'},{name:'เปิดรับซื้อต่อก่อนถึงเวลาออกผล',value:'reopen'}))
+  .addStringOption(x=>x.setName('รับทราบ').setDescription('รายการหลังสำรองอาจหาย ต้องตรวจสอบเอง').setRequired(true).addChoices({name:'ตรวจสอบรายการหลังสำรองด้วยตนเองแล้ว',value:'checked'}))
+  .addStringOption(x=>x.setName('เลขเดิม').setDescription('เลขสองหลักเมื่อเลือกยืนยัน').setMinLength(2).setMaxLength(2)),
+ base('รับทราบหวยข้อมูลหาย','รับทราบงวดที่ไม่มีข้อมูลในไฟล์สำรอง',PermissionFlagsBits.Administrator)
+  .addStringOption(x=>x.setName('งวด').setDescription('วันที่งวด YYYY-MM-DD').setRequired(true))
+  .addStringOption(x=>x.setName('รับทราบ').setDescription('ตรวจสอบยอดหลังสำรองด้วยตนเองแล้ว').setRequired(true).addChoices({name:'ตรวจสอบและจัดการข้อมูลที่หายแล้ว',value:'checked'})),
  base('ตั้งค่ากาชา','ตั้งห้องตู้กาชา ห้องผลสุ่ม และห้องรายการยศ',null)
   .addChannelOption(x=>x.setName('ห้องตู้').setDescription('ห้องวางตู้กาชา').addChannelTypes(ChannelType.GuildText).setRequired(true))
   .addChannelOption(x=>x.setName('ห้องผลสุ่ม').setDescription('ห้องประกาศผลสุ่ม').addChannelTypes(ChannelType.GuildText).setRequired(true))
