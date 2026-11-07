@@ -17,6 +17,8 @@ CREATE TABLE IF NOT EXISTS gacha_exchanges(id TEXT PRIMARY KEY,guild_id TEXT NOT
 CREATE TABLE IF NOT EXISTS gacha_pity(guild_id TEXT NOT NULL,user_id TEXT NOT NULL,misses INTEGER NOT NULL CHECK(misses>=0),PRIMARY KEY(guild_id,user_id));
 CREATE TABLE IF NOT EXISTS gacha_draws(id TEXT PRIMARY KEY,guild_id TEXT NOT NULL,user_id TEXT NOT NULL,data TEXT NOT NULL,status TEXT NOT NULL,created_at BIGINT NOT NULL);
 CREATE TABLE IF NOT EXISTS lottery_settings(guild_id TEXT PRIMARY KEY,channel_id TEXT NOT NULL,price INTEGER NOT NULL CHECK(price BETWEEN 1 AND 1000000),reward INTEGER NOT NULL CHECK(reward BETWEEN 1 AND 1000000),created_at BIGINT NOT NULL DEFAULT (floor(extract(epoch from clock_timestamp())*1000)::bigint));
+ALTER TABLE lottery_settings ADD COLUMN IF NOT EXISTS panel_channel TEXT;
+ALTER TABLE lottery_settings ADD COLUMN IF NOT EXISTS panel_message TEXT;
 CREATE TABLE IF NOT EXISTS lottery_rounds(guild_id TEXT NOT NULL,draw_date TEXT NOT NULL,cutoff BIGINT NOT NULL,channel_id TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'open',winning TEXT,winners INTEGER NOT NULL DEFAULT 0,announcement TEXT NOT NULL DEFAULT 'pending',completed_at BIGINT,PRIMARY KEY(guild_id,draw_date));
 CREATE TABLE IF NOT EXISTS lottery_tickets(id TEXT PRIMARY KEY,guild_id TEXT NOT NULL,draw_date TEXT NOT NULL,user_id TEXT NOT NULL,number TEXT NOT NULL,price INTEGER NOT NULL,reward INTEGER NOT NULL,created_at BIGINT NOT NULL,UNIQUE(guild_id,draw_date,user_id,number));
 ALTER TABLE lottery_settings ENABLE ROW LEVEL SECURITY;

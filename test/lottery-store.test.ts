@@ -5,6 +5,13 @@ import {PostgresStore} from '../src/postgres-store.js';
 import {LotteryStore} from '../src/lottery-store.js';
 const freshId=(n:number)=>String(((BigInt(Date.now())-1420070400000n)<<22n)+BigInt(n));
 
+test('panel location survives changing the lottery price',async()=>{
+ const sql=new PGlite();try{await PostgresStore.create(sql);const store=new LotteryStore(fn=>sql.transaction(fn));await store.configure('g','result',1,50);
+  await store.setPanel('g','panel','message');await store.configure('g','result',3,50);const settings=await store.settings('g');
+  assert.equal(settings?.price,3);assert.equal(settings?.panelChannel,'panel');assert.equal(settings?.panelMessage,'message');
+ }finally{await sql.close();}
+});
+
 test('purchases are atomic, idempotent and unique per member and round',async()=>{
  const sql=new PGlite();try{await PostgresStore.create(sql);
   await sql.query("INSERT INTO bot_private.lottery_settings(guild_id,channel_id,price,reward) VALUES('g','channel',1,50)");

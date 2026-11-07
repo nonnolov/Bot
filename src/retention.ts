@@ -22,9 +22,9 @@ const expectedColumns:Record<Table,string[]>={
  moderation_operations:['id','guild_id','user_id','moderator_id','kind','reason','role_id','created_at','expires_at','status','resolved_at'],
  voice_rates:['guild_id','rate_milli'],voice_accounts:['guild_id','user_id','point_units','time_ms','tokens','session_id','credit_seq'],bot_admin_roles:['guild_id','role_id'],
  gacha_settings:['guild_id','config'],gacha_exchanges:['id','guild_id','user_id','amount','created_at'],gacha_pity:['guild_id','user_id','misses'],gacha_draws:['id','guild_id','user_id','data','status','created_at'],
- lottery_settings:['guild_id','channel_id','price','reward','created_at'],lottery_rounds:['guild_id','draw_date','cutoff','channel_id','status','winning','winners','announcement','completed_at'],lottery_tickets:['id','guild_id','draw_date','user_id','number','price','reward','created_at']
+ lottery_settings:['guild_id','channel_id','price','reward','created_at','panel_channel','panel_message'],lottery_rounds:['guild_id','draw_date','cutoff','channel_id','status','winning','winners','announcement','completed_at'],lottery_tickets:['id','guild_id','draw_date','user_id','number','price','reward','created_at']
 };
-const nullableColumns:Record<Table,string[]>={migration_state:[],config:['log_channel','rejoin_channel','expiry_channel'],staff_roles:[],punishments:['expires_at','finished_at'],events:['expires_at','recorded_at'],timed_bans:['finished_at'],audit_events:['expires_at','delivered_at'],moderation_operations:['role_id','expires_at','resolved_at'],voice_rates:[],voice_accounts:[],bot_admin_roles:[],gacha_settings:[],gacha_exchanges:[],gacha_pity:[],gacha_draws:[],lottery_settings:[],lottery_rounds:['winning','completed_at'],lottery_tickets:[]};
+const nullableColumns:Record<Table,string[]>={migration_state:[],config:['log_channel','rejoin_channel','expiry_channel'],staff_roles:[],punishments:['expires_at','finished_at'],events:['expires_at','recorded_at'],timed_bans:['finished_at'],audit_events:['expires_at','delivered_at'],moderation_operations:['role_id','expires_at','resolved_at'],voice_rates:[],voice_accounts:[],bot_admin_roles:[],gacha_settings:[],gacha_exchanges:[],gacha_pity:[],gacha_draws:[],lottery_settings:['panel_channel','panel_message'],lottery_rounds:['winning','completed_at'],lottery_tickets:[]};
 function expectedType(table:Table,name:string):string{
  if(name==='id' && table==='migration_state')return 'integer';
  if(name==='id' && (table==='punishments'||table==='events'))return 'bigint';
@@ -58,7 +58,7 @@ async function writeBackup(sql:SQL,directory:string,now:number):Promise<string>{
  let completed=false;
  try{
   async function write(value:unknown){const line=JSON.stringify(value)+'\n';hash.update(line);await handle.writeFile(line);}
-  await write({type:'header',version:4,created_at:now});
+  await write({type:'header',version:5,created_at:now});
   for(const table of tables){let count=0;let cursor:unknown[]|undefined;const keys=primaryKeys[table];while(true){
    const where=cursor?`WHERE (${keys.join(',')}) > (${keys.map((_,i)=>'$'+(i+1)).join(',')})`:'';
    const rows=(await sql.query(`SELECT * FROM bot_private.${table} ${where} ORDER BY ${keys.join(',')} LIMIT 500`,cursor)).rows;
@@ -82,7 +82,7 @@ async function inspectBackup(path:string,onRow?:(table:Table,row:Record<string,u
   try{item=JSON.parse(line) as BackupLine;}catch{throw new Error('Invalid backup JSON');}
   if(item.type==='footer'){if(!header||active||seen.size!==required.length||sequences.size!==2||item.sha256!==hash.digest('hex'))throw new Error('Incomplete or corrupt backup');footer=true;continue;}
   hash.update(line+'\n');
-  if(item.type==='header'){if(header||(item.version!==1&&item.version!==2&&item.version!==3&&item.version!==4))throw new Error('Unsupported backup header');required=item.version===1?legacyTables:item.version===2?version2Tables:item.version===3?version3Tables:tables;header=true;continue;}
+  if(item.type==='header'){if(header||(item.version!==1&&item.version!==2&&item.version!==3&&item.version!==4&&item.version!==5))throw new Error('Unsupported backup header');required=item.version===1?legacyTables:item.version===2?version2Tables:item.version===3?version3Tables:tables;header=true;continue;}
   if(!header||!isTable(item.table)||!required.includes(item.table))throw new Error('Invalid backup table');
   if(item.type==='row'){
    if(seen.has(item.table)||(active && active!==item.table)||!item.row||typeof item.row!=='object'||Array.isArray(item.row))throw new Error('Invalid backup row');
