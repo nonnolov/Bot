@@ -6,10 +6,11 @@ import {createInterface} from 'node:readline';
 import type {SQL} from './postgres-store.js';
 
 const legacyTables=['migration_state','config','staff_roles','punishments','events','timed_bans','audit_events','moderation_operations'] as const;
-const tables=[...legacyTables,'voice_rates','voice_accounts','bot_admin_roles'] as const;
+const version2Tables=[...legacyTables,'voice_rates','voice_accounts','bot_admin_roles'] as const;
+const tables=[...version2Tables,'gacha_settings','gacha_exchanges','gacha_pity','gacha_draws'] as const;
 type Table=typeof tables[number];
 const isTable=(value:unknown):value is Table=>typeof value==='string' && (tables as readonly string[]).includes(value);
-const primaryKeys:Record<Table,string[]>={migration_state:['id'],config:['guild_id'],staff_roles:['guild_id','role_id'],punishments:['id'],events:['id'],timed_bans:['id'],audit_events:['id'],moderation_operations:['id'],voice_rates:['guild_id'],voice_accounts:['guild_id','user_id'],bot_admin_roles:['guild_id','role_id']};
+const primaryKeys:Record<Table,string[]>={migration_state:['id'],config:['guild_id'],staff_roles:['guild_id','role_id'],punishments:['id'],events:['id'],timed_bans:['id'],audit_events:['id'],moderation_operations:['id'],voice_rates:['guild_id'],voice_accounts:['guild_id','user_id'],bot_admin_roles:['guild_id','role_id'],gacha_settings:['guild_id'],gacha_exchanges:['id'],gacha_pity:['guild_id','user_id'],gacha_draws:['id']};
 const expectedColumns:Record<Table,string[]>={
  migration_state:['id','completed_at'],config:['guild_id','log_channel','rejoin_channel','roles','expiry_channel'],staff_roles:['guild_id','role_id'],
  punishments:['id','guild_id','user_id','role_id','moderator_id','reason','created_at','expires_at','finished','finished_at'],
@@ -17,14 +18,15 @@ const expectedColumns:Record<Table,string[]>={
  timed_bans:['id','guild_id','user_id','moderator_id','reason','created_at','expires_at','status','finished_at'],
  audit_events:['id','guild_id','user_id','kind','moderator_id','reason','created_at','expires_at','delivered','delivered_at'],
  moderation_operations:['id','guild_id','user_id','moderator_id','kind','reason','role_id','created_at','expires_at','status','resolved_at'],
- voice_rates:['guild_id','rate_milli'],voice_accounts:['guild_id','user_id','point_units','time_ms','tokens','session_id','credit_seq'],bot_admin_roles:['guild_id','role_id']
+ voice_rates:['guild_id','rate_milli'],voice_accounts:['guild_id','user_id','point_units','time_ms','tokens','session_id','credit_seq'],bot_admin_roles:['guild_id','role_id'],
+ gacha_settings:['guild_id','config'],gacha_exchanges:['id','guild_id','user_id','amount','created_at'],gacha_pity:['guild_id','user_id','misses'],gacha_draws:['id','guild_id','user_id','data','status','created_at']
 };
-const nullableColumns:Record<Table,string[]>={migration_state:[],config:['log_channel','rejoin_channel','expiry_channel'],staff_roles:[],punishments:['expires_at','finished_at'],events:['expires_at','recorded_at'],timed_bans:['finished_at'],audit_events:['expires_at','delivered_at'],moderation_operations:['role_id','expires_at','resolved_at'],voice_rates:[],voice_accounts:[],bot_admin_roles:[]};
+const nullableColumns:Record<Table,string[]>={migration_state:[],config:['log_channel','rejoin_channel','expiry_channel'],staff_roles:[],punishments:['expires_at','finished_at'],events:['expires_at','recorded_at'],timed_bans:['finished_at'],audit_events:['expires_at','delivered_at'],moderation_operations:['role_id','expires_at','resolved_at'],voice_rates:[],voice_accounts:[],bot_admin_roles:[],gacha_settings:[],gacha_exchanges:[],gacha_pity:[],gacha_draws:[]};
 function expectedType(table:Table,name:string):string{
  if(name==='id' && table==='migration_state')return 'integer';
  if(name==='id' && (table==='punishments'||table==='events'))return 'bigint';
- if(['finished','delivered','rate_milli'].includes(name))return 'integer';
- if(['completed_at','created_at','expires_at','finished_at','resolved_at','recorded_at','delivered_at','point_units','time_ms','tokens','credit_seq'].includes(name))return 'bigint';
+ if(['finished','delivered','rate_milli','misses'].includes(name))return 'integer';
+ if(['completed_at','created_at','expires_at','finished_at','resolved_at','recorded_at','delivered_at','point_units','time_ms','tokens','credit_seq','amount'].includes(name))return 'bigint';
  return 'text';
 }
 async function verifySchema(sql:SQL){
@@ -53,7 +55,7 @@ async function writeBackup(sql:SQL,directory:string,now:number):Promise<string>{
  let completed=false;
  try{
   async function write(value:unknown){const line=JSON.stringify(value)+'\n';hash.update(line);await handle.writeFile(line);}
-  await write({type:'header',version:2,created_at:now});
+  await write({type:'header',version:3,created_at:now});
   for(const table of tables){let count=0;let cursor:unknown[]|undefined;const keys=primaryKeys[table];while(true){
    const where=cursor?`WHERE (${keys.join(',')}) > (${keys.map((_,i)=>'$'+(i+1)).join(',')})`:'';
    const rows=(await sql.query(`SELECT * FROM bot_private.${table} ${where} ORDER BY ${keys.join(',')} LIMIT 500`,cursor)).rows;
@@ -77,7 +79,7 @@ async function inspectBackup(path:string,onRow?:(table:Table,row:Record<string,u
   try{item=JSON.parse(line) as BackupLine;}catch{throw new Error('Invalid backup JSON');}
   if(item.type==='footer'){if(!header||active||seen.size!==required.length||sequences.size!==2||item.sha256!==hash.digest('hex'))throw new Error('Incomplete or corrupt backup');footer=true;continue;}
   hash.update(line+'\n');
-  if(item.type==='header'){if(header||(item.version!==1&&item.version!==2))throw new Error('Unsupported backup header');required=item.version===1?legacyTables:tables;header=true;continue;}
+  if(item.type==='header'){if(header||(item.version!==1&&item.version!==2&&item.version!==3))throw new Error('Unsupported backup header');required=item.version===1?legacyTables:item.version===2?version2Tables:tables;header=true;continue;}
   if(!header||!isTable(item.table)||!required.includes(item.table))throw new Error('Invalid backup table');
   if(item.type==='row'){
    if(seen.has(item.table)||(active && active!==item.table)||!item.row||typeof item.row!=='object'||Array.isArray(item.row))throw new Error('Invalid backup row');
@@ -101,6 +103,10 @@ export async function performMaintenance(sql:SQL,directory:string,now=Date.now()
   for(const table of tables){const result=await sql.query('SELECT row_security_active($1::regclass) AS active',[`bot_private.${table}`]);if(result.rows[0]?.active!==false)throw new Error(`Cannot verify full backup access for ${table}`);}
   await verifySchema(sql);
   const path=await writeBackup(sql,directory,now);
+  await sql.query('DELETE FROM gacha_exchanges WHERE created_at<$1',[cutoff]);
+  await sql.query("DELETE FROM gacha_draws WHERE status='refunded' AND created_at<$1",[cutoff]);
+  await sql.query("DELETE FROM gacha_draws d WHERE d.status='done' AND d.created_at<$1 AND EXISTS (SELECT 1 FROM gacha_draws keep WHERE keep.guild_id=d.guild_id AND keep.status='done' AND keep.created_at<$1 AND keep.id<d.id AND keep.data::jsonb->>'roleId'=d.data::jsonb->>'roleId')",[cutoff]);
+  await sql.query("UPDATE gacha_draws SET user_id='',data=jsonb_build_object('roleId',data::jsonb->>'roleId')::text WHERE status='done' AND created_at<$1 AND user_id<>''",[cutoff]);
   // Records from before completion timestamps existed get at least one more month.
   await sql.query('UPDATE punishments SET finished_at=$1 WHERE finished=1 AND finished_at IS NULL',[now]);
   await sql.query("UPDATE timed_bans SET finished_at=$1 WHERE status IN ('finished','changed') AND finished_at IS NULL",[now]);

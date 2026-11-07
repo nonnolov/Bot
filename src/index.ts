@@ -21,8 +21,13 @@ import {VoiceTracker} from './voice-tracker.js';
 import {VoicePresence} from './voice-presence.js';
 import {installVoiceGateway} from './voice-gateway.js';
 import {voicePointsEmbed} from './voice-points-ui.js';
+import {gachaBalance,gachaExchangeModal,gachaExchangeSuccess,gachaPanel,gachaList,gachaResult} from './gacha-ui.js';
+import {GachaExchange} from './gacha-exchange.js';
+import {GachaStore,GachaExpectedError,type GachaConfig} from './gacha-store.js';
+import {hasUnsafeRoleOverwrite} from './gacha-role-safety.js';
 import {parseHourlyRate} from './voice-points-store.js';
 import {performance} from 'node:perf_hooks';
+import {randomInt} from 'node:crypto';
 const token=process.env.DISCORD_TOKEN;if(!token) throw new Error('Set DISCORD_TOKEN');
 const databaseUrl=process.env.DATABASE_URL;if(!databaseUrl)throw new Error('Set DATABASE_URL');
 console.log('Connecting to database');
@@ -38,10 +43,15 @@ const { summonsModal } = await import('./summons-ui.js');
 const { eligibleStaffRole, staffPicker } = await import('./staff-ui.js');
 const client=new Client({rest:proxyAgent?{agent:proxyAgent}:{},intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMembers,GatewayIntentBits.GuildModeration,GatewayIntentBits.GuildVoiceStates,GatewayIntentBits.GuildExpressions]});
 const voiceTracker=new VoiceTracker(voiceConnection.store);
+const gachaExchange=new GachaExchange(voiceConnection.transaction);
+const gachaStore=new GachaStore(voiceConnection.transaction);
+const activeGacha=new Set<string>();
+const gachaAdminLocks=new KeyLock();
 const voiceNow=()=>Math.floor(performance.now());
 const voicePresence=new VoicePresence(voiceTracker,async(_guild,id)=>{const user=await client.rest.get(Routes.user(id),{signal:AbortSignal.timeout(8000)});if(!user||typeof user!=='object'||!('id' in user)||user.id!==id)throw new Error('Cannot identify voice member');return 'bot' in user && user.bot===true;},voiceNow);
 let voiceTimer:NodeJS.Timeout|undefined;let stopping=false;
 function voiceFatal(error:unknown):never{console.error('Voice points tracking failed; stopping bot:',error instanceof Error?error.message:'unknown error');process.exit(1);}
+async function gachaSnapshot(guild:string,user:string){try{return await voiceTracker.snapshot(guild,user);}catch(error){voiceFatal(error);}}
 function voiceTask(task:Promise<unknown>){void task.catch(voiceFatal);}
 function pointsEmoji(guild:Guild,canUseExternal:boolean,id:string,fallback:string){const emoji=client.emojis.cache.get(id);if(!emoji||emoji.available===false||(emoji.guild.id!==guild.id&&!canUseExternal))return fallback;const me=emoji.guild.members.me;if(emoji.roles.cache.size&&(!me||!emoji.roles.cache.some(role=>me.roles.cache.has(role.id))))return fallback;return emoji.toString();}
 const voiceGateway=installVoiceGateway(client,voicePresence,voiceTask,voiceNow);
@@ -54,6 +64,28 @@ async function log(g:Guild,kind:string,v:Record<string,string>){try{await send(g
 async function staffChoices(g:Guild,mode:'add'|'remove'){const selected=await db.staffRoles(g.id);return [...g.roles.cache.values()].filter(role=>mode==='add'?eligibleStaffRole(g.id,role.id,role.permissions.bitfield) && !selected.includes(role.id):selected.includes(role.id)).sort((a,b)=>b.position-a.position || a.id.localeCompare(b.id)).map(role=>({id:role.id,name:role.name}));}
 async function checkStaff(member:GuildMember){if(!hasStaffRole(await db.staffRoles(member.guild.id),[...member.roles.cache.keys()],member.id===member.guild.ownerId))throw new Error('คุณไม่มียศทีมงานที่ได้รับอนุญาต กรุณาให้ผู้ดูแลใช้ /ตั้งยศทีมงาน');}
 async function checkBotAdmin(member:GuildMember){if(member.permissions.has(PermissionFlagsBits.Administrator))return;if(!hasBotAdminRole(await db.botAdminRoles(member.guild.id),[...member.roles.cache.keys()],false))throw new Error('ต้องมียศผู้ดูแลบอทหรือสิทธิ์ Administrator');}
+async function isPunishmentRole(guild:string,role:string){if((await db.config(guild)).roles.includes(role))return true;return voiceConnection.transaction(async sql=>(await sql.query("SELECT 1 FROM bot_private.punishments WHERE guild_id=$1 AND role_id=$2 AND finished=0 UNION ALL SELECT 1 FROM bot_private.moderation_operations WHERE guild_id=$1 AND role_id=$2 AND kind='role' AND status IN ('pending','review') LIMIT 1",[guild,role])).rows.length>0);}
+async function hasRoleGrants(guild:Guild,roleId:string){const channels=await guild.channels.fetch();const allowances:bigint[]=[];for(const channel of channels.values()){if(channel&&'permissionOverwrites' in channel){const overwrite=channel.permissionOverwrites.cache.get(roleId);if(overwrite)allowances.push(overwrite.allow.bitfield);}}return hasUnsafeRoleOverwrite(allowances);}
+async function textChannel(guild:Guild,id:string){const c=await guild.channels.fetch(id);if(!c||c.type!==ChannelType.GuildText)throw new Error('ไม่พบห้องข้อความที่ตั้งค่าไว้');return c;}
+async function panelFor(guild:Guild,channel:Awaited<ReturnType<typeof textChannel>>,listChannel:string,price:number){const me=await guild.members.fetchMe();const external=channel.permissionsFor(me).has(PermissionFlagsBits.UseExternalEmojis);return gachaPanel(guild.id,listChannel,price,{roll:pointsEmoji(guild,external,'1223546497199509534','🎲'),token:pointsEmoji(guild,external,'1223564487248842772','💎'),point:pointsEmoji(guild,external,'1223563908409720884','💰')});}
+async function removeGachaMessage(guild:Guild,channelId?:string,messageId?:string){if(!channelId||!messageId)return;try{const channel=await textChannel(guild,channelId);const message=await channel.messages.fetch(messageId);if(message.author.id!==client.user?.id)throw new Error('ข้อความตู้กาชาไม่ใช่ของบอท');await message.delete();}catch(error){if(![10003,10008].includes((error as {code?:number}).code??0))throw error;}}
+async function findGachaMessage(channel:Awaited<ReturnType<typeof textChannel>>,kind:'panel'|'list'){
+ const member=await channel.guild.members.fetchMe();if(!channel.permissionsFor(member).has(PermissionFlagsBits.ReadMessageHistory))throw new Error('บอทต้องมีสิทธิ์ดูประวัติข้อความในห้องกาชา');
+ let before:string|undefined;const matches=[];for(let page=0;page<10;page++){
+  const messages=await channel.messages.fetch({limit:100,...(before?{before}:{})});for(const message of messages.values())if(message.author.id===client.user?.id&&(kind==='list'?message.embeds.some(e=>e.title==='🎁 รายการยศกาชาปันสุข'):message.components.some(row=>'components' in row&&row.components.some(component=>'customId' in component&&component.customId==='gacha_roll'))))matches.push(message);
+  if(messages.size<100){if(matches.length>1)throw new Error('พบข้อความกาชาซ้ำ กรุณาลบให้เหลือหนึ่งข้อความ');return matches[0]??null;}before=messages.last()!.id;
+ }throw new Error('ตรวจข้อความกาชาไม่ครบ กรุณาเลือกห้องใหม่หรือลดข้อความก่อน');
+}
+async function refreshGachaList(guild:Guild,settings:GachaConfig){
+ if(!settings.listChannel)return;const channel=await textChannel(guild,settings.listChannel);let updated=false;
+ if(settings.listMessage){try{const message=await channel.messages.fetch(settings.listMessage);await message.edit({embeds:[gachaList(settings)],allowedMentions:{parse:[]}});updated=true;}catch(error){if((error as {code?:number}).code!==10008)throw error;}}
+ if(!updated){let message=settings.listPending?await findGachaMessage(channel,'list'):null;if(!settings.listPending)await gachaStore.updateSettings(guild.id,c=>({...c,listPending:true}));if(message)await message.edit({embeds:[gachaList(settings)],allowedMentions:{parse:[]}});else message=await channel.send({embeds:[gachaList(settings)],allowedMentions:{parse:[]}});await gachaStore.updateSettings(guild.id,c=>({...c,listMessage:message!.id,listPending:false}));}
+}
+async function refreshGachaPanel(guild:Guild,settings:GachaConfig){
+ if(!settings.panelChannel||!settings.listChannel)return;const channel=await textChannel(guild,settings.panelChannel);let updated=false;
+ if(settings.panelMessage){try{const message=await channel.messages.fetch(settings.panelMessage);await message.edit(await panelFor(guild,channel,settings.listChannel,settings.price));updated=true;}catch(error){if((error as {code?:number}).code!==10008)throw error;}}
+ if(!updated){let message=settings.panelPending?await findGachaMessage(channel,'panel'):null;if(!settings.panelPending)await gachaStore.updateSettings(guild.id,c=>({...c,panelPending:true}));if(message)await message.edit(await panelFor(guild,channel,settings.listChannel,settings.price));else message=await channel.send(await panelFor(guild,channel,settings.listChannel,settings.price));await gachaStore.updateSettings(guild.id,c=>({...c,panelMessage:message!.id,panelPending:false}));}
+}
 function checkTarget(actor:GuildMember,target:GuildMember){if(target.id===actor.guild.ownerId || (actor.id!==actor.guild.ownerId && actor.roles.highest.comparePositionTo(target.roles.highest)<=0))throw new Error('ไม่สามารถจัดการสมาชิกที่มียศเท่ากันหรือสูงกว่าได้');}
 const activeOperations=new Set<string>();const roleLocks=new KeyLock();const banLocks=new KeyLock();const roleKey=(g:string,u:string,r:string)=>JSON.stringify([g,u,r]);
 async function expire(){for(const p of await db.due(Date.now())){try{await roleLocks.run(roleKey(p.guild_id,p.user_id,p.role_id),async()=>{if(await db.hasUnresolvedRole(p.guild_id,p.user_id,p.role_id))return;const guild=await client.guilds.fetch(p.guild_id);let member:GuildMember|null;try{member=await guild.members.fetch({user:p.user_id,force:true});}catch(e:unknown){if((e as {code?:number}).code===10007) member=null;else throw e;}const stillActive=(await db.active(p.guild_id,p.user_id,Date.now())).some(x=>x.role_id===p.role_id);if(member && !stillActive && member.roles.cache.has(p.role_id))await member.roles.remove(p.role_id,'โทษหมดเวลา');await db.finish(p.id);const user=member?.user ?? await client.users.fetch(p.user_id).catch(()=>null);await log(guild,'expired',{...values(p,user?.username ?? p.user_id),...(user?{avatar:user.displayAvatarURL()}: {})});});}catch(e){console.error(`Expiry failed for ${p.id}:`,e);}}}
@@ -73,6 +105,47 @@ client.on(Events.GuildMemberAdd,async member=>{try{for(const p of await db.activ
 const pendingForms=new Map<string,{guild:string;actor:string;target:string;roles:{id:string;name:string}[]}>();
 client.on(Events.InteractionCreate,async interaction=>{
  if (!interaction.inCachedGuild()) return;
+ if(interaction.isButton()&&['gacha_roll','gacha_balance','gacha_exchange'].includes(interaction.customId)){
+  try{const settings=await gachaStore.settings(interaction.guild.id);if(settings.panelPending||settings.panelMessage!==interaction.message.id||settings.panelChannel!==interaction.channelId){await interaction.reply({content:'ตู้กาชานี้ไม่ได้ใช้งานแล้ว กรุณาใช้ตู้ปัจจุบัน',ephemeral:true});return;}}
+  catch(error){console.error('Gacha panel validation failed:',error);await interaction.reply({content:'ไม่สามารถตรวจสอบตู้กาชาได้ กรุณาลองใหม่ภายหลัง',ephemeral:true});return;}
+ }
+ if(interaction.isButton()&&interaction.customId==='gacha_roll'){
+  await interaction.deferUpdate();let reserveAttempted=false,claimed=false;activeGacha.add(interaction.id);
+  try{
+   const config=await gachaStore.settings(interaction.guild.id);if(!config.resultChannel)throw new Error('ยังไม่ได้ตั้งห้องผลสุ่ม');
+   const preflight=await textChannel(interaction.guild,config.resultChannel);const bot=await interaction.guild.members.fetchMe();if(!preflight.permissionsFor(bot).has([PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.EmbedLinks]))throw new Error('บอทไม่มีสิทธิ์ส่งผลในห้องที่ตั้งค่า');
+   reserveAttempted=true;const result=await gachaStore.reserve(interaction.id,interaction.guild.id,interaction.user.id,()=>randomInt(2**48)/2**48);
+   claimed=await gachaStore.claim(interaction.id,interaction.guild.id);if(!claimed)return;
+   const channel=await textChannel(interaction.guild,result.resultChannel);if(!channel.permissionsFor(bot).has([PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.EmbedLinks]))throw new Error('บอทไม่มีสิทธิ์ส่งผลในห้องที่ตั้งค่า');
+   await interaction.guild.roles.fetch();const role=await interaction.guild.roles.fetch(result.roleId,{force:true});if(!role||role.id===interaction.guild.id||role.managed||role.permissions.bitfield!==0n||await hasRoleGrants(interaction.guild,result.roleId)||await isPunishmentRole(interaction.guild.id,result.roleId)||!bot.permissions.has(PermissionFlagsBits.ManageRoles)||bot.roles.highest.comparePositionTo(role)<=0)throw new Error('บอทไม่สามารถให้ยศนี้ได้ โปรดให้ผู้ดูแลตรวจสอบ');
+   const member=await interaction.guild.members.fetch({user:interaction.user.id,force:true});const duplicate=member.roles.cache.has(role.id);
+   if(!duplicate)await member.roles.add(role.id,`gacha:${interaction.id}`);
+   const account=await voiceConnection.store.account(interaction.guild.id,interaction.user.id);
+   await channel.send({embeds:[gachaResult({user:interaction.user.id,avatar:interaction.user.displayAvatarURL(),tier:result.tierId,role:result.roleId,rate:result.rate,remaining:Math.max(1,result.limit-result.misses),coins:account.tokens,price:result.price,duplicate,guaranteed:result.guaranteed})],allowedMentions:{parse:[]}});
+   await gachaStore.finish(interaction.id,interaction.guild.id,'done');
+  }catch(error){console.error('Gacha draw failed:',error);if(claimed)await gachaStore.finish(interaction.id,interaction.guild.id,'review').catch(()=>{});const content=error instanceof GachaExpectedError?`สุ่มไม่ได้: ${error.message}`:reserveAttempted?'ยังยืนยันผลการสุ่มไม่ได้ กรุณาตรวจสอบยอดและให้ผู้ดูแลตรวจสอบรายการค้างก่อนสุ่มใหม่':`สุ่มไม่ได้: ${error instanceof Error?error.message:'กรุณาลองใหม่ภายหลัง'}`;await interaction.followUp({content,ephemeral:true}).catch(()=>{});}finally{activeGacha.delete(interaction.id);}return;
+ }
+ if(interaction.isButton()&&interaction.customId==='gacha_exchange'){
+  await interaction.showModal(gachaExchangeModal());return;
+ }
+ if(interaction.isButton()&&interaction.customId==='gacha_balance'){
+  await interaction.deferReply({ephemeral:true});
+  try{
+   const snapshot=await gachaSnapshot(interaction.guild.id,interaction.user.id);
+   const state=await voiceConnection.transaction(async sql=>{const cfg=await sql.query('SELECT config FROM bot_private.gacha_settings WHERE guild_id=$1',[interaction.guild.id]);const p=await sql.query('SELECT misses FROM bot_private.gacha_pity WHERE guild_id=$1 AND user_id=$2',[interaction.guild.id,interaction.user.id]);const c=cfg.rows.length?JSON.parse(cfg.rows[0].config):{};return {price:c.price??5,limit:c.limit??5,misses:Number(p.rows[0]?.misses??0)};});
+   if(!Number.isSafeInteger(state.price)||state.price<1||!Number.isSafeInteger(state.limit)||state.limit<1)throw new Error('การตั้งค่ากาชาไม่ถูกต้อง');
+   await interaction.editReply({embeds:[gachaBalance({user:interaction.user.id,avatar:interaction.user.displayAvatarURL(),points:snapshot.account.points,coins:snapshot.account.tokens,price:state.price,remaining:Math.max(1,state.limit-state.misses)})],allowedMentions:{parse:[]}});
+  }catch(error){console.error('Gacha balance failed:',error);await interaction.editReply('ไม่สามารถอ่านยอดได้ กรุณาลองใหม่ภายหลัง');}return;
+ }
+ if(interaction.isModalSubmit()&&interaction.customId==='gacha_exchange_form'){
+  await interaction.deferReply({ephemeral:true});let exchangeAttempted=false;try{
+   const raw=interaction.fields.getTextInputValue('exchange_amount').trim();if(!/^[1-9]\d{0,9}$/.test(raw))throw new Error('กรุณากรอกจำนวนเต็มอย่างน้อย 1 แต้ม');
+   await gachaSnapshot(interaction.guild.id,interaction.user.id);const amount=Number(raw);
+   exchangeAttempted=true;if(!await gachaExchange.exchange(interaction.id,interaction.guild.id,interaction.user.id,amount)){exchangeAttempted=false;throw new Error('แต้มปันสุขไม่เพียงพอ');}
+   const account=await voiceConnection.store.account(interaction.guild.id,interaction.user.id);
+   await interaction.editReply({embeds:[gachaExchangeSuccess(amount,account.points,account.tokens)],allowedMentions:{parse:[]}});
+  }catch(error){console.error('Gacha exchange failed:',error);await interaction.editReply(exchangeAttempted?'ผลการแลกยังยืนยันไม่ได้ กรุณาตรวจสอบยอดก่อนทำซ้ำ':`ไม่สามารถแลกได้: ${error instanceof Error?error.message:'กรุณาลองใหม่ภายหลัง'}`);}return;
+ }
  if(interaction.isButton() && interaction.customId.startsWith('message-open:')){
   const [,destination,logChannel]=interaction.customId.split(':');
   if(!/^\d{17,20}$/.test(destination??'')||!/^\d{17,20}$/.test(logChannel??'')){await interaction.reply({content:'แผงฝากบอกไม่ถูกต้อง',ephemeral:true});return;}
@@ -181,11 +254,48 @@ client.on(Events.InteractionCreate,async interaction=>{if(!interaction.isChatInp
  if(i.commandName==='เรียก'){try{if(!i.memberPermissions.has(PermissionFlagsBits.ModerateMembers))throw new Error('ไม่มีสิทธิ์จัดการสมาชิก');const user=i.options.getUser('ผู้ใช้',true);await i.showModal(summonsModal(user.id,i.user.id));}catch(e){console.error('Summons form failed:',e);if(!i.replied&&!i.deferred)await i.reply({content:`เกิดข้อผิดพลาด: ${e instanceof Error?e.message:'ไม่ทราบสาเหตุ'}`,ephemeral:true});}return;}
  if(i.commandName==='ลงโทษ') {await i.deferReply({ephemeral:true});try {await checkStaff(i.member);const user=i.options.getUser('ผู้ใช้',true);const roles=(await db.config(i.guild.id)).roles.flatMap(id=>{const role=i.guild.roles.cache.get(id);return role?[{id:role.id,name:role.name}]:[]});const context=i.id;pendingForms.set(context,{guild:i.guild.id,actor:i.user.id,target:user.id,roles});setTimeout(()=>pendingForms.delete(context),15*60_000).unref();await i.editReply({...actionPicker(user.id,i.user.id,context),allowedMentions:{parse:[]}});}catch(e){console.error('Form failed:',e);await i.editReply(`เกิดข้อผิดพลาด: ${e instanceof Error?e.message:'ไม่ทราบสาเหตุ'}`);}return;}
  await i.deferReply({ephemeral:true});let actionAttempted=false;try{const g=i.guild;const actor=await g.members.fetch({user:i.user.id,force:true});const config=await db.config(g.id);const name=i.commandName;
- if(['ตั้งค่า','ตั้งค่าฝากบอก','ตั้งยศลงโทษ','ตั้งยศทีมงาน','ลบยศทีมงาน','ตั้งค่าห้องหมดโทษ','ตั้งค่าอัตราแต้ม'].includes(name))await checkBotAdmin(actor);
+ if(['ตั้งค่า','ตั้งค่าฝากบอก','ตั้งยศลงโทษ','ตั้งยศทีมงาน','ลบยศทีมงาน','ตั้งค่าห้องหมดโทษ','ตั้งค่าอัตราแต้ม','ตั้งค่ากาชา','ตั้งค่าทียร์','ลบทียร์','ตั้งยศกาชา','ลบยศกาชา','ตั้งราคากาชา','ตั้งการันตีกาชา'].includes(name))await checkBotAdmin(actor);
+ if(name==='รีเซ็ตข้อความกาชา'){await gachaAdminLocks.run(g.id,async()=>{if(!actor.permissions.has(PermissionFlagsBits.Administrator))throw new Error('ต้องมีสิทธิ์ Administrator');const kind=i.options.getString('ชนิด',true);if(kind!=='panel'&&kind!=='list')throw new Error('ชนิดไม่ถูกต้อง');await gachaStore.updateSettings(g.id,c=>kind==='panel'?{...c,panelMessage:undefined,panelPending:false}:{...c,listMessage:undefined,listPending:false});await i.editReply('รีเซ็ตสถานะแล้ว กรุณาตรวจสอบและลบข้อความเก่าก่อนใช้ /ตั้งค่ากาชา อีกครั้ง');});return;}
+ if(name==='รายการกาชาค้าง'||name==='จัดการกาชาค้าง'){
+  await gachaAdminLocks.run(g.id,async()=>{
+  if(!actor.permissions.has(PermissionFlagsBits.Administrator))throw new Error('ต้องมีสิทธิ์ Administrator');
+  if(name==='รายการกาชาค้าง'){const rows=await gachaStore.pending(g.id,i.options.getString('เริ่มหลัง')??'');const lines=rows.map(row=>{const data=JSON.parse(row.data);return `รหัส ${row.id} | สมาชิก ${row.user_id} | ยศ ${data.roleId} | สถานะ ${row.status}`;});const content=lines.length?lines.join('\n')+(rows.length===10?`\nหน้าถัดไป: ใช้ เริ่มหลัง ${rows[rows.length-1].id}`:''):'ไม่มีรายการกาชาค้าง';await i.editReply({content,allowedMentions:{parse:[]}});return;}
+  const id=i.options.getString('รหัส',true),decision=i.options.getString('ผล',true);const row=await gachaStore.pendingById(id,g.id);if(!row)throw new Error('ไม่พบรายการกาชาค้าง');if(activeGacha.has(id)||Number(row.created_at)>Date.now()-120000)throw new Error('รายการยังอาจดำเนินการอยู่ กรุณารออย่างน้อย 2 นาที');if(!['confirm','refund','announce','announce_duplicate'].includes(decision))throw new Error('ผลการตรวจสอบไม่ถูกต้อง');
+  if(decision==='announce'||decision==='announce_duplicate'){const result=JSON.parse(row.data);const channel=await textChannel(g,result.resultChannel);const user=await client.users.fetch(row.user_id);const account=await voiceConnection.store.account(g.id,row.user_id);await channel.send({embeds:[gachaResult({user:row.user_id,avatar:user.displayAvatarURL(),tier:result.tierId,role:result.roleId,rate:result.rate,remaining:Math.max(1,result.limit-result.misses),coins:account.tokens,price:result.price,duplicate:decision==='announce_duplicate',guaranteed:result.guaranteed})],allowedMentions:{parse:[]}});}
+  await gachaStore.resolve(id,g.id,decision==='refund'?'refund':'confirm');await i.editReply(decision==='refund'?'คืนเหรียญและคืนจำนวนครั้งการันตีแล้ว':'ยืนยันรายการแล้ว');});return;
+ }
+ if(name==='ตั้งค่ากาชา'){
+  await gachaAdminLocks.run(g.id,async()=>{
+  const panel=await textChannel(g,i.options.getChannel('ห้องตู้',true).id),result=await textChannel(g,i.options.getChannel('ห้องผลสุ่ม',true).id),list=await textChannel(g,i.options.getChannel('ห้องรายการยศ',true).id);const me=await g.members.fetchMe({force:true});for(const channel of [panel,list])if(!channel.permissionsFor(me).has([PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.EmbedLinks,PermissionFlagsBits.AttachFiles]))throw new Error('บอทต้องมีสิทธิ์เห็นห้อง ส่งข้อความ ดูประวัติ ฝังลิงก์ และแนบไฟล์ในห้องตู้และห้องรายการยศ');if(!result.permissionsFor(me).has([PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.EmbedLinks]))throw new Error('บอทไม่มีสิทธิ์ส่ง Embed ในห้องผลสุ่ม');
+  const old=await gachaStore.settings(g.id);if((old.panelPending&&old.panelChannel!==panel.id)||(old.listPending&&old.listChannel!==list.id))throw new Error('การสร้างข้อความเดิมยังไม่แน่นอน กรุณาใช้ห้องเดิมเพื่อตรวจสอบและกู้คืนก่อนเปลี่ยนห้อง');if(old.panelChannel!==panel.id)await removeGachaMessage(g,old.panelChannel,old.panelMessage);if(old.listChannel!==list.id)await removeGachaMessage(g,old.listChannel,old.listMessage);
+  const settings=await gachaStore.updateSettings(g.id,c=>({...c,panelChannel:panel.id,panelMessage:c.panelChannel===panel.id?c.panelMessage:undefined,panelPending:c.panelChannel===panel.id?c.panelPending:false,resultChannel:result.id,listChannel:list.id,listMessage:c.listChannel===list.id?c.listMessage:undefined,listPending:c.listChannel===list.id?c.listPending:false}));
+  await refreshGachaList(g,settings);await refreshGachaPanel(g,settings);
+  if(!old.initialRateApplied){const hasRate=await voiceConnection.transaction(async sql=>(await sql.query('SELECT 1 FROM bot_private.voice_rates WHERE guild_id=$1',[g.id])).rows.length>0);if(!hasRate){try{await voiceTracker.setRate(g.id,1250);}catch(error){voiceFatal(error);}}await gachaStore.updateSettings(g.id,c=>({...c,initialRateApplied:true}));}
+  await i.editReply('ตั้งค่าห้องและสร้างตู้กาชาแล้ว ตั้ง Tier และยศก่อนเริ่มสุ่ม');});return;
+ }
+ if(['ตั้งค่าทียร์','ลบทียร์','ตั้งยศกาชา','ลบยศกาชา','ตั้งราคากาชา','ตั้งการันตีกาชา'].includes(name)){
+  await gachaAdminLocks.run(g.id,async()=>{
+  let roleId='';if(name==='ตั้งยศกาชา'||name==='ลบยศกาชา'){const selected=i.options.getRole('ยศ',true);roleId=selected.id;if(name==='ตั้งยศกาชา'){await g.roles.fetch();const role=await g.roles.fetch(roleId,{force:true});const me=await g.members.fetchMe({force:true});if(!role||role.id===g.id||role.managed||role.permissions.bitfield!==0n||await hasRoleGrants(g,roleId)||await isPunishmentRole(g.id,roleId)||!me.permissions.has(PermissionFlagsBits.ManageRoles)||me.roles.highest.comparePositionTo(role)<=0||(actor.id!==g.ownerId&&actor.roles.highest.comparePositionTo(role)<=0))throw new Error('ยศต้องไม่มีสิทธิ์ Discord หรือสิทธิ์เพิ่มในห้อง ไม่เป็นยศลงโทษ และอยู่ต่ำกว่ายศของบอทและผู้ตั้งค่า');}}
+  const tierName=name==='ตั้งค่าทียร์'||name==='ลบทียร์'?i.options.getString('ชื่อ',true).trim():name==='ตั้งยศกาชา'||name==='ตั้งการันตีกาชา'?i.options.getString('เทียร์',true).trim():'';
+  const updated=await gachaStore.updateSettings(g.id,c=>{
+   if(tierName.length>40||/[\r\n@]/.test(tierName))throw new Error('ชื่อ Tier ไม่ถูกต้อง');
+   if(name==='ตั้งค่าทียร์'){if(!tierName)throw new Error('กรุณากรอกชื่อ Tier');const percent=i.options.getNumber('โอกาส',true);const weight=Math.round(percent*100);if(Math.abs(percent*100-weight)>1e-7)throw new Error('เรทมีทศนิยมได้ไม่เกิน 2 ตำแหน่ง');const rank=i.options.getInteger('ลำดับ',true);if(c.tiers.some(t=>t.id!==tierName&&t.rank===rank))throw new Error('ลำดับ Tier ต้องไม่ซ้ำกัน');const existing=c.tiers.find(t=>t.id===tierName);if(!existing&&c.tiers.length>=20)throw new Error('สร้างได้สูงสุด 20 Tier');if(existing){existing.weight=weight;existing.rank=rank;}else c.tiers.push({id:tierName,weight,rank,roles:[]});}
+   if(name==='ลบทียร์'){if(!c.tiers.some(t=>t.id===tierName))throw new Error('ไม่พบ Tier');if(c.guaranteeTier===tierName)throw new Error('กรุณาตั้ง Tier การันตีอื่นก่อนลบ');c.tiers=c.tiers.filter(t=>t.id!==tierName);}
+   if(name==='ตั้งยศกาชา'){const target=c.tiers.find(t=>t.id===tierName);if(!target)throw new Error('ไม่พบ Tier');for(const tier of c.tiers)tier.roles=tier.roles.filter(id=>id!==roleId);if(target.roles.length>=20)throw new Error('Tier ละไม่เกิน 20 ยศ');target.roles.push(roleId);}
+   if(name==='ลบยศกาชา'){if(!c.tiers.some(t=>t.roles.includes(roleId)))throw new Error('ไม่พบยศในตู้');for(const tier of c.tiers)tier.roles=tier.roles.filter(id=>id!==roleId);}
+   if(name==='ตั้งราคากาชา')c.price=i.options.getInteger('ราคา',true);
+   if(name==='ตั้งการันตีกาชา'){const tier=c.tiers.find(t=>t.id===tierName);if(!tier)throw new Error('ไม่พบ Tier');c.guaranteeTier=tier.id;c.minimumRank=tier.rank;c.limit=i.options.getInteger('ครั้ง',true);}
+   if(c.guaranteeTier){const tier=c.tiers.find(t=>t.id===c.guaranteeTier);if(!tier)throw new Error('ไม่พบ Tier การันตี');c.minimumRank=tier.rank;}
+   if(c.tiers.reduce((total,tier)=>total+tier.roles.length,0)>100)throw new Error('ตู้กาชารองรับสูงสุด 100 ยศ');
+   return c;
+  });
+  await refreshGachaList(g,updated);await refreshGachaPanel(g,updated);await i.editReply('บันทึกการตั้งค่ากาชาแล้ว');});return;
+ }
  if(name==='ตั้งค่าอัตราแต้ม'){
+  await gachaAdminLocks.run(g.id,async()=>{
   const rate=parseHourlyRate(i.options.getNumber('แต้มต่อชั่วโมง',true));
   try{await voiceTracker.setRate(g.id,rate);}catch(error){try{await i.editReply('ไม่สามารถยืนยันอัตราแต้มได้ บอทจะหยุดเพื่อรักษาความถูกต้องของข้อมูล');}finally{voiceFatal(error);}}
-  await i.editReply(`ตั้งอัตราใหม่เป็น ${rate/1000} แต้มต่อชั่วโมงแล้ว โดยมีผลกับเวลาหลังเปลี่ยน`);return;
+  await i.editReply(`ตั้งอัตราใหม่เป็น ${rate/1000} แต้มต่อชั่วโมงแล้ว โดยมีผลกับเวลาหลังเปลี่ยน`);});return;
  }
  if(name==='ตั้งยศผู้ดูแล'||name==='ลบยศผู้ดูแล'){
   if(!actor.permissions.has(PermissionFlagsBits.Administrator))throw new Error('ต้องมีสิทธิ์ Administrator ใน Discord');
@@ -207,7 +317,7 @@ client.on(Events.InteractionCreate,async interaction=>{if(!interaction.isChatInp
 
  if(name==='ตั้งค่าห้องหมดโทษ'){await db.configureExpiryChannel(g.id,i.options.getChannel('ห้อง',true).id);await i.editReply('ตั้งห้องแจ้งโทษหมดอายุแล้ว');return;}
  if(name==='ตั้งค่า'){await db.setLogChannel(g.id,i.options.getChannel('ห้องล็อก',true).id);await i.editReply('ตั้งห้อง Log แล้ว');return;}
- if(name==='ตั้งยศลงโทษ'){const role=i.options.getRole('ยศ',true);const me=await g.members.fetchMe();if(role.id===g.id || role.managed || !me.permissions.has(PermissionFlagsBits.ManageRoles) || me.roles.highest.comparePositionTo(role)<=0)throw new Error('ยศไม่สามารถจัดการได้: ตรวจสิทธิ์และลำดับยศบอท');if(!config.roles.includes(role.id) && config.roles.length>=25)throw new Error('เพิ่มได้สูงสุด 25 ยศ');await db.addPunishmentRole(g.id,role.id);await i.editReply('เพิ่มยศลงโทษแล้ว');return;}
+ if(name==='ตั้งยศลงโทษ'){await gachaAdminLocks.run(g.id,async()=>{const role=i.options.getRole('ยศ',true);const me=await g.members.fetchMe();const awarded=await voiceConnection.transaction(async sql=>(await sql.query("SELECT 1 FROM bot_private.gacha_draws WHERE guild_id=$1 AND status<>'refunded' AND data::jsonb->>'roleId'=$2 LIMIT 1",[g.id,role.id])).rows.length>0);if(awarded||(await gachaStore.settings(g.id)).tiers.some(t=>t.roles.includes(role.id)))throw new Error('ยศนี้เป็นหรือเคยเป็นรางวัลกาชา');if(role.id===g.id || role.managed || !me.permissions.has(PermissionFlagsBits.ManageRoles) || me.roles.highest.comparePositionTo(role)<=0)throw new Error('ยศไม่สามารถจัดการได้: ตรวจสิทธิ์และลำดับยศบอท');const current=await db.config(g.id);if(!current.roles.includes(role.id) && current.roles.length>=25)throw new Error('เพิ่มได้สูงสุด 25 ยศ');await db.addPunishmentRole(g.id,role.id);await i.editReply('เพิ่มยศลงโทษแล้ว');});return;}
  await checkStaff(actor);
  if(name==='ประวัติ'){if(!actor.permissions.has(PermissionFlagsBits.ModerateMembers))throw new Error('ไม่มีสิทธิ์');const id=i.options.getString('ไอดี',true);if(!/^\d{17,20}$/.test(id))throw new Error('Discord user ID ไม่ถูกต้อง');const h=await db.history(g.id,id);await i.editReply(h.length?h.map(x=>`${x.kind} | ${time(x.created_at)} | ${x.reason.slice(0,200)}${x.expires_at ? ` | หมด ${time(x.expires_at)}` : ''}`).join('\n').slice(0,1900):'ไม่พบประวัติ');return;}
  const user=i.options.getUser('ผู้ใช้',true);const reason=i.options.getString('เหตุผล',true);const v={username:user.username,user:`<@${user.id}>`,moderator:`<@${i.user.id}>`,judge_name:i.user.username,judge_avatar:i.user.displayAvatarURL(),reason,role:'',duration:'',avatar:user.displayAvatarURL(),started:time(Date.now()),expires:'ถาวร'};

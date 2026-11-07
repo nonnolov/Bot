@@ -1,6 +1,22 @@
 import { SlashCommandBuilder, PermissionFlagsBits, ChannelType } from 'discord.js';
 const base=(name:string,description:string,permission:bigint|null)=>new SlashCommandBuilder().setName(name).setDescription(description).setDefaultMemberPermissions(permission).setDMPermission(false);
 export const commands=[
+ base('ตั้งค่ากาชา','ตั้งห้องตู้กาชา ห้องผลสุ่ม และห้องรายการยศ',null)
+  .addChannelOption(x=>x.setName('ห้องตู้').setDescription('ห้องวางตู้กาชา').addChannelTypes(ChannelType.GuildText).setRequired(true))
+  .addChannelOption(x=>x.setName('ห้องผลสุ่ม').setDescription('ห้องประกาศผลสุ่ม').addChannelTypes(ChannelType.GuildText).setRequired(true))
+  .addChannelOption(x=>x.setName('ห้องรายการยศ').setDescription('ห้องรายการยศ').addChannelTypes(ChannelType.GuildText).setRequired(true)),
+ base('ตั้งค่าทียร์','สร้างหรือเปลี่ยนเรทและลำดับของ Tier',null)
+  .addStringOption(x=>x.setName('ชื่อ').setDescription('ชื่อ Tier').setRequired(true).setMaxLength(40))
+  .addNumberOption(x=>x.setName('โอกาส').setDescription('เรทเปอร์เซ็นต์ เช่น 15').setRequired(true).setMinValue(0).setMaxValue(100))
+  .addIntegerOption(x=>x.setName('ลำดับ').setDescription('ลำดับความหายาก ตัวเลขมากคือหายาก').setRequired(true).setMinValue(0).setMaxValue(100)),
+ base('ลบทียร์','ลบ Tier และนำยศใน Tier ออกจากตู้',null).addStringOption(x=>x.setName('ชื่อ').setDescription('ชื่อ Tier').setRequired(true)),
+ base('ตั้งยศกาชา','เพิ่มหรือย้ายยศไปยัง Tier',null).addRoleOption(x=>x.setName('ยศ').setDescription('ยศรางวัล').setRequired(true)).addStringOption(x=>x.setName('เทียร์').setDescription('ชื่อ Tier').setRequired(true)),
+ base('ลบยศกาชา','นำยศออกจากตู้กาชา',null).addRoleOption(x=>x.setName('ยศ').setDescription('ยศรางวัล').setRequired(true)),
+ base('ตั้งราคากาชา','กำหนดราคาเหรียญต่อการสุ่ม',null).addIntegerOption(x=>x.setName('ราคา').setDescription('จำนวนเหรียญ').setRequired(true).setMinValue(1).setMaxValue(1000000000)),
+ base('ตั้งการันตีกาชา','กำหนดจำนวนครั้งและ Tier ขั้นต่ำสำหรับการันตี',null).addStringOption(x=>x.setName('เทียร์').setDescription('Tier ขั้นต่ำ').setRequired(true)).addIntegerOption(x=>x.setName('ครั้ง').setDescription('การันตีภายในจำนวนครั้ง').setRequired(true).setMinValue(1).setMaxValue(1000)),
+ base('รายการกาชาค้าง','ดูรายการสุ่มที่ต้องตรวจสอบ',PermissionFlagsBits.Administrator).addStringOption(x=>x.setName('เริ่มหลัง').setDescription('รหัสรายการสุดท้ายของหน้าก่อน')),
+ base('จัดการกาชาค้าง','จัดการรายการหลังตรวจสอบ Discord',PermissionFlagsBits.Administrator).addStringOption(x=>x.setName('รหัส').setDescription('รหัสรายการกาชาค้าง').setRequired(true)).addStringOption(x=>x.setName('ผล').setDescription('ผลหลังตรวจสอบรายการ').setRequired(true).addChoices({name:'ยืนยันผลที่ประกาศแล้ว',value:'confirm'},{name:'ประกาศผลที่ได้รับยศใหม่',value:'announce'},{name:'ประกาศผลที่มียศอยู่แล้ว',value:'announce_duplicate'},{name:'คืนเหรียญเมื่อยืนยันว่าไม่ได้รับยศ',value:'refund'})),
+ base('รีเซ็ตข้อความกาชา','รีเซ็ตหลังตรวจสอบและลบข้อความเดิมด้วยตนเอง',PermissionFlagsBits.Administrator).addStringOption(x=>x.setName('ชนิด').setDescription('ข้อความที่ตรวจสอบและลบแล้ว').setRequired(true).addChoices({name:'ตู้กาชา',value:'panel'},{name:'รายการยศ',value:'list'})),
  base('แต้ม','ดูแต้ม เหรียญ และเวลาพูดคุยสะสม',null),
  base('ตั้งค่าอัตราแต้ม','ตั้งอัตราแต้มที่ได้รับต่อชั่วโมง',null).addNumberOption(x=>x.setName('แต้มต่อชั่วโมง').setDescription('ตั้งได้ตั้งแต่ 0 ถึง 1000 ทศนิยมไม่เกิน 3 ตำแหน่ง').setRequired(true).setMinValue(0).setMaxValue(1000)),
  ...(['ตั้งยศผู้ดูแล','ลบยศผู้ดูแล'] as const).map(name=>base(name,'จัดการยศที่ตั้งค่าบอทได้',PermissionFlagsBits.Administrator).addRoleOption(x=>x.setName('ยศ').setDescription('ยศผู้ดูแลบอท').setRequired(true))),
