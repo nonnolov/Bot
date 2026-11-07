@@ -1,10 +1,16 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {gachaPanel,gachaResult,gachaBalance,gachaExchangeModal,gachaExchangeSuccess} from '../src/gacha-ui.js';
+import {gachaPanel,gachaResult,gachaBalance,gachaExchangeModal,gachaExchangeSuccess,gachaList} from '../src/gacha-ui.js';
 test('gacha panel links to configured role-list channel and uses chosen banner',()=>{
  const panel=gachaPanel('123','456',5);const buttons=panel.components[0].toJSON().components;
  assert.equal(buttons[0].style,3);assert.equal(buttons[1].style,1);assert.equal(buttons[2].style,4);
  assert.ok('url' in buttons[3]);assert.equal('url' in buttons[3]&&buttons[3].url,'https://discord.com/channels/123/456');assert.equal(panel.embeds[0].toJSON().image?.url,'attachment://pansuk-gacha.png');
+});
+test('role list displays configured tiers in rarity order with the banner and guarantee',()=>{
+ const result=gachaList({price:5,limit:5,minimumRank:4,guaranteeTier:'Epic',tiers:[{id:'Epic',weight:800,rank:4,roles:[]},{id:'Common',weight:4400,rank:1,roles:['123']}]}).toJSON();
+ assert.equal(result.title,'🎁 คลังรางวัลปันสุข');assert.equal(result.image?.url,'attachment://pansuk-gacha.png');
+ assert.match(result.fields![0].name,/COMMON/);assert.match(result.fields![0].value,/<@&123>/);assert.match(result.fields![1].value,/ยังไม่มียศ/);
+ assert.ok(result.fields?.some(f=>f.value.includes('Epic')&&f.value.includes('5')));
 });
 test('balance and exchange modal show the agreed fields and request a whole amount',()=>{
  const e=gachaBalance({user:'123',avatar:'https://cdn.discordapp.com/embed/avatars/0.png',points:30600000000n,coins:10n,price:5,remaining:4}).toJSON();
