@@ -2,8 +2,8 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {lotteryReceipt,lotteryResult,lotteryWallet,lotteryPanel,lotteryBuyModal,isCurrentLotteryPanel} from '../src/lottery-ui.js';
 
-test('lottery panel shows the configured price and image in a single embed',()=>{
- const panel=lotteryPanel(3,'💎');assert.equal(panel.embeds.length,1);assert.equal(panel.embeds[0].toJSON().image?.url,'attachment://lottery-ticket.png');
+test('lottery panel shows the configured price and thumbnail in a single embed',()=>{
+ const panel=lotteryPanel(3,'💎');assert.equal(panel.embeds.length,1);assert.equal(panel.embeds[0].toJSON().thumbnail?.url,'attachment://lottery-ticket.png');
  assert.match(panel.embeds[0].toJSON().title!,/ลอตเตอรี่/);assert.match(panel.embeds[0].toJSON().description!,/💎.*3 เหรียญ/);const buttons=panel.components[0].toJSON().components;
  assert.ok(buttons.some(button=>'custom_id' in button&&button.custom_id==='lottery_panel_buy'));assert.ok(buttons.some(button=>'custom_id' in button&&button.custom_id==='lottery_panel_wallet'));
  const modal=lotteryBuyModal(1,50).toJSON();assert.equal(modal.custom_id,'lottery_buy:1:50');
