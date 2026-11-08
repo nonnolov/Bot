@@ -28,7 +28,7 @@ export const commands=[
   .addNumberOption(x=>x.setName('โอกาส').setDescription('เรทเปอร์เซ็นต์ เช่น 15').setRequired(true).setMinValue(0).setMaxValue(100))
   .addIntegerOption(x=>x.setName('ลำดับ').setDescription('ลำดับความหายาก ตัวเลขมากคือหายาก').setRequired(true).setMinValue(0).setMaxValue(100)),
  base('ลบทียร์','ลบ Tier และนำยศใน Tier ออกจากตู้',null).addStringOption(x=>x.setName('ชื่อ').setDescription('ชื่อ Tier').setRequired(true)),
- base('ตั้งยศกาชา','เพิ่มหรือย้ายยศไปยัง Tier',null).addRoleOption(x=>x.setName('ยศ').setDescription('ยศรางวัล').setRequired(true)).addStringOption(x=>x.setName('เทียร์').setDescription('ชื่อ Tier').setRequired(true)),
+ base('ตั้งยศกาชา','เลือกหลายยศเพื่อเพิ่มไปยัง Tier',null).addStringOption(x=>x.setName('เทียร์').setDescription('ชื่อ Tier').setRequired(true)),
  base('ลบยศกาชา','นำยศออกจากตู้กาชา',null).addRoleOption(x=>x.setName('ยศ').setDescription('ยศรางวัล').setRequired(true)),
  base('ตั้งราคากาชา','กำหนดราคาเหรียญต่อการสุ่ม',null).addIntegerOption(x=>x.setName('ราคา').setDescription('จำนวนเหรียญ').setRequired(true).setMinValue(1).setMaxValue(1000000000)),
  base('ตั้งการันตีกาชา','กำหนดจำนวนครั้งและ Tier ขั้นต่ำสำหรับการันตี',null).addStringOption(x=>x.setName('เทียร์').setDescription('Tier ขั้นต่ำ').setRequired(true)).addIntegerOption(x=>x.setName('ครั้ง').setDescription('การันตีภายในจำนวนครั้ง').setRequired(true).setMinValue(1).setMaxValue(1000)),
