@@ -122,6 +122,19 @@ test('backup and restore preserve every staff role across pages',async()=>{
   const result=await target.query<{count:string}>('SELECT COUNT(*)::text AS count FROM bot_private.staff_roles');assert.equal(Number(result.rows[0].count),510);
  }finally{await sql.close();await target.close();await rm(dir,{recursive:true,force:true});}
 });
+test('summons channel survives backup and old backups without it remain restorable',async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'bot-summons-backup-'));const source=new PGlite();const target=new PGlite();const oldTarget=new PGlite();
+ try{
+  const db=await PostgresStore.create(source);const restored=await PostgresStore.create(target);const old=await PostgresStore.create(oldTarget);
+  await db.configureSummonsChannel('g','summons');const file=await performMaintenance(source,dir,Date.now());
+  await restoreBackup(target,file);assert.equal(await restored.summonsChannel('g'),'summons');
+  const lines=(await readFile(file,'utf8')).trimEnd().split('\n').map(line=>JSON.parse(line)).filter(line=>line.type!=='footer');
+  lines[0].version=5;for(const line of lines)if(line.type==='row'&&line.table==='config')delete line.row.summons_channel;
+  const body=lines.map(line=>JSON.stringify(line)+'\n').join('');const oldFile=join(dir,'v5.jsonl');
+  await writeFile(oldFile,body+JSON.stringify({type:'footer',sha256:createHash('sha256').update(body).digest('hex')})+'\n');
+  await restoreBackup(oldTarget,oldFile);assert.equal(await old.summonsChannel('g'),null);
+ }finally{await source.close();await target.close();await oldTarget.close();await rm(dir,{recursive:true,force:true});}
+});
 test('new backups preserve point balances and version-1 backups remain restorable',async()=>{
  const dir=await mkdtemp(join(tmpdir(),'bot-points-backup-'));const source=new PGlite();const target=new PGlite();const oldTarget=new PGlite();
  try{await PostgresStore.create(source);await PostgresStore.create(target);await PostgresStore.create(oldTarget);

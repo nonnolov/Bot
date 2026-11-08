@@ -1,7 +1,6 @@
 import { SlashCommandBuilder, PermissionFlagsBits, ChannelType } from 'discord.js';
 const base=(name:string,description:string,permission:bigint|null)=>new SlashCommandBuilder().setName(name).setDescription(description).setDefaultMemberPermissions(permission).setDMPermission(false);
 export const commands=[
- base('ซื้อลอตเตอรี่','ซื้อเลขสองหลัก หรือให้บอทสุ่มเลข',null).addStringOption(x=>x.setName('เลข').setDescription('เลข 00–99; เว้นว่างเพื่อสุ่ม').setMinLength(2).setMaxLength(2)),
  base('ลอตเตอรี่','ตรวจลอตเตอรี่และผลล่าสุด',null),
  base('สร้างตู้ลอตเตอรี่','สร้างตู้ลอตเตอรี่ในห้องที่เลือก',null).addChannelOption(x=>x.setName('ห้อง').setDescription('ห้องที่จะวางตู้ลอตเตอรี่').addChannelTypes(ChannelType.GuildText).setRequired(true)),
  base('ตั้งค่าลอตเตอรี่','ตั้งห้องประกาศ ราคา และรางวัลลอตเตอรี่',null)
@@ -47,10 +46,10 @@ export const commands=[
  base('ตั้งยศลงโทษ','เพิ่มยศที่อนุญาตให้ลงโทษ',null).addRoleOption(x=>x.setName('ยศ').setDescription('ยศลงโทษ').setRequired(true)),
  ...(['ตั้งยศทีมงาน','ลบยศทีมงาน'] as const).map(name=>base(name,'จัดการยศทีมงานที่ใช้บอทได้',null)),
  base('ตั้งค่าห้องหมดโทษ','ตั้งห้องแจ้งโทษหมดอายุแยก',null).addChannelOption(x=>x.setName('ห้อง').setDescription('ห้องแจ้งโทษหมดอายุ').addChannelTypes(ChannelType.GuildText).setRequired(true)),
+ base('ตั้งห้องเรียกตัว','ตั้งห้องข้อความสำหรับส่งหมายเรียก',null).addChannelOption(x=>x.setName('ห้อง').setDescription('ห้องข้อความสำหรับส่งหมายเรียก').addChannelTypes(ChannelType.GuildText).setRequired(true)),
  base('รายการค้าง','ดูรายการที่ต้องตรวจสอบ',PermissionFlagsBits.Administrator),
  base('จัดการรายการค้าง','ยืนยันหรือยกเลิกรายการที่ตรวจสอบแล้ว',PermissionFlagsBits.Administrator).addStringOption(x=>x.setName('รหัส').setDescription('รหัสรายการจาก /รายการค้าง').setRequired(true)).addStringOption(x=>x.setName('ผล').setDescription('ผลการตรวจสอบ').setRequired(true).addChoices({name:'ยืนยันว่า Discord ดำเนินการแล้ว',value:'confirm'},{name:'ยกเลิกรายการ',value:'cancel'})),
  base('เรียก','ส่งหมายเรียกสมาชิก',PermissionFlagsBits.ModerateMembers).addUserOption(x=>x.setName('ผู้ใช้').setDescription('ผู้ถูกเรียก').setRequired(true)),
  base('ลงโทษ','จัดการการลงโทษ',null).addUserOption(x=>x.setName('ผู้ใช้').setDescription('สมาชิก').setRequired(true)),
- ...(['เตะ','แบน'] as const).map(name=>base(name,`${name}สมาชิก`,name==='เตะ'?PermissionFlagsBits.KickMembers:PermissionFlagsBits.BanMembers).addUserOption(x=>x.setName('ผู้ใช้').setDescription('สมาชิก').setRequired(true)).addStringOption(x=>x.setName('เหตุผล').setDescription('เหตุผล').setRequired(true).setMaxLength(500))),
  base('ประวัติ','ดูประวัติการลงโทษ',PermissionFlagsBits.ModerateMembers).addStringOption(x=>x.setName('ไอดี').setDescription('Discord user ID').setRequired(true))
 ];

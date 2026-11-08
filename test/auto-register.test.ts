@@ -16,6 +16,16 @@ test('updates and creates desired commands without removing unrelated commands',
   get:async()=>[{id:'one',name:'existing'},{id:'other',name:'unrelated'}],
   patch:async path=>{writes.push('patch '+path);},
   post:async path=>{writes.push('post '+path);},
+  delete:async path=>{writes.push('delete '+path);},
  },'app','guild',[{name:'existing'},{name:'new'}]);
  assert.deepEqual(writes,['patch /applications/app/guilds/guild/commands/one','post /applications/app/guilds/guild/commands']);
+});
+
+test('removes only retired slash commands from existing guilds',async()=>{
+ const deleted:string[]=[];
+ await registerGuildCommands({
+  get:async()=>[{id:'a',name:'ซื้อลอตเตอรี่',type:1},{id:'b',name:'เตะ',type:1},{id:'c',name:'แบน',type:1},{id:'d',name:'แบน',type:2},{id:'e',name:'other',type:1}],
+  patch:async()=>{},post:async()=>{},delete:async path=>{deleted.push(path);}
+ },'app','guild',[]);
+ assert.deepEqual(deleted,['/applications/app/guilds/guild/commands/a','/applications/app/guilds/guild/commands/b','/applications/app/guilds/guild/commands/c']);
 });

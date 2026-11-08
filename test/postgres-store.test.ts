@@ -2,6 +2,12 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {PGlite} from '@electric-sql/pglite';
 import {PostgresStore} from '../src/postgres-store.js';
+test('summons channel is stored per guild and can be updated',async()=>{
+ const sql=new PGlite();const db=await PostgresStore.create(sql);
+ assert.equal(await db.summonsChannel('a'),null);
+ await db.configureSummonsChannel('a','one');await db.configureSummonsChannel('b','other');await db.configureSummonsChannel('a','two');
+ assert.equal(await db.summonsChannel('a'),'two');assert.equal(await db.summonsChannel('b'),'other');await sql.close();
+});
 test('Postgres stores roles, punishments, timed bans and audit records without crossing guilds',async()=>{
  const sql=new PGlite();const db=await PostgresStore.create(sql);
  await db.setLogChannel('g1','log');await db.configureExpiryChannel('g1','expiry');await db.addStaffRole('g1','staff');await db.addPunishmentRole('g1','role');

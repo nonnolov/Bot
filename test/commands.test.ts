@@ -1,6 +1,10 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {commands} from '../src/commands.js';
+test('retired slash commands are absent and summons channel can be configured',()=>{
+ for(const name of ['ซื้อลอตเตอรี่','เตะ','แบน'])assert.equal(commands.some(c=>c.name===name),false);
+ assert.deepEqual(commands.find(c=>c.name==='ตั้งห้องเรียกตัว')?.toJSON().options?.map(o=>o.name),['ห้อง']);
+});
 test('setup command asks for one log channel',()=>{
  const command=commands.find(c=>c.name==='ตั้งค่า')!.toJSON();
  assert.deepEqual(command.options?.map(o=>o.name),['ห้องล็อก']);
