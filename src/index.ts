@@ -25,7 +25,7 @@ import {gachaBalance,gachaExchangeModal,gachaExchangeSuccess,gachaPanel,gachaLis
 import {GachaExchange} from './gacha-exchange.js';
 import {GachaStore,GachaExpectedError,type GachaConfig} from './gacha-store.js';
 import {bulkRolePicker,bulkRoleConfirmation,planBulkRoles,applyBulkRoles,type BulkPlan} from './gacha-bulk.js';
-import {hasUnsafeRoleOverwrite} from './gacha-role-safety.js';
+import {hasUnsafeRoleOverwrite,hasUnsafeRolePermissions,gachaRoleIssue} from './gacha-role-safety.js';
 import {LotteryStore,LotteryExpectedError} from './lottery-store.js';
 import {lotteryImage,lotteryReceipt,lotteryWallet,lotteryResult,lotteryPanel,lotteryBuyModal,isCurrentLotteryPanel} from './lottery-ui.js';
 import {parseHourlyRate} from './voice-points-store.js';
@@ -153,7 +153,7 @@ client.on(Events.InteractionCreate,async interaction=>{
    reserveAttempted=true;const result=await gachaStore.reserve(interaction.id,interaction.guild.id,interaction.user.id,()=>randomInt(2**48)/2**48);
    claimed=await gachaStore.claim(interaction.id,interaction.guild.id);if(!claimed)return;
    const channel=await textChannel(interaction.guild,result.resultChannel);if(!channel.permissionsFor(bot).has([PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.EmbedLinks]))throw new Error('บอทไม่มีสิทธิ์ส่งผลในห้องที่ตั้งค่า');
-   await interaction.guild.roles.fetch();const role=await interaction.guild.roles.fetch(result.roleId,{force:true});if(!role||role.id===interaction.guild.id||role.managed||role.permissions.bitfield!==0n||await hasRoleGrants(interaction.guild,result.roleId)||await isPunishmentRole(interaction.guild.id,result.roleId)||!bot.permissions.has(PermissionFlagsBits.ManageRoles)||bot.roles.highest.comparePositionTo(role)<=0)throw new Error('บอทไม่สามารถให้ยศนี้ได้ โปรดให้ผู้ดูแลตรวจสอบ');
+   await interaction.guild.roles.fetch();const role=await interaction.guild.roles.fetch(result.roleId,{force:true});if(!role||role.id===interaction.guild.id||role.managed||hasUnsafeRolePermissions(role.permissions.bitfield)||await hasRoleGrants(interaction.guild,result.roleId)||await isPunishmentRole(interaction.guild.id,result.roleId)||!bot.permissions.has(PermissionFlagsBits.ManageRoles)||bot.roles.highest.comparePositionTo(role)<=0)throw new Error('บอทไม่สามารถให้ยศนี้ได้ โปรดให้ผู้ดูแลตรวจสอบ');
    const member=await interaction.guild.members.fetch({user:interaction.user.id,force:true});const duplicate=member.roles.cache.has(role.id);
    if(!duplicate)await member.roles.add(role.id,`gacha:${interaction.id}`);
    const account=await voiceConnection.store.account(interaction.guild.id,interaction.user.id);
@@ -226,7 +226,7 @@ client.on(Events.InteractionCreate,async interaction=>{
     const plan=pending.plan;pendingBulkRoles.delete(id);const guild=interaction.guild;
     await gachaAdminLocks.run(guild.id,async()=>{
      await guild.roles.fetch();const me=await guild.members.fetchMe({force:true});
-     for(const roleId of plan.roles){const role=await guild.roles.fetch(roleId,{force:true});if(!role||role.id===guild.id||role.managed||role.permissions.bitfield!==0n||await hasRoleGrants(guild,roleId)||await isPunishmentRole(guild.id,roleId)||!me.permissions.has(PermissionFlagsBits.ManageRoles)||me.roles.highest.comparePositionTo(role)<=0||(actor.id!==guild.ownerId&&actor.roles.highest.comparePositionTo(role)<=0))throw new Error(`ยศ ${role?.name??roleId} ไม่ผ่านเงื่อนไข: ต้องไม่มีสิทธิ์ Discord หรือสิทธิ์เพิ่มในห้อง ไม่เป็นยศลงโทษ และอยู่ต่ำกว่ายศของบอทและผู้ตั้งค่า`);}
+     for(const roleId of plan.roles){const role=await guild.roles.fetch(roleId,{force:true});const issue=gachaRoleIssue({exists:!!role,everyone:roleId===guild.id,managed:role?.managed??false,permissions:role?.permissions.bitfield??0n,channelGrant:role?await hasRoleGrants(guild,roleId):false,punishment:role?await isPunishmentRole(guild.id,roleId):false,botManageRoles:me.permissions.has(PermissionFlagsBits.ManageRoles),botAbove:!!role&&me.roles.highest.comparePositionTo(role)>0,actorAbove:!!role&&(actor.id===guild.ownerId||actor.roles.highest.comparePositionTo(role)>0)});if(issue)throw new Error(`ยศ ${role?.name??roleId}: ${issue}`);}
      const updated=await gachaStore.updateSettings(guild.id,c=>applyBulkRoles(c,pending.tier,plan));
      try{await refreshGachaList(guild,updated);await refreshGachaPanel(guild,updated);}catch(error){console.error('Gacha refresh failed:',error);await interaction.editReply({content:'บันทึกยศแล้ว แต่ปรับปรุงข้อความกาชาไม่สำเร็จ กรุณาตรวจสอบสิทธิ์บอทและตั้งค่ากาชาอีกครั้ง',components:[]});return;}
      await interaction.editReply({content:`บันทึก ${plan.roles.length} ยศใน Tier **${pending.tier}** แล้ว`,components:[],allowedMentions:{parse:[]}});
