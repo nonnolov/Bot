@@ -1,3 +1,4 @@
+import {secureGachaRandom} from './gacha-draw.js';
 import { banMatches } from './timed-ban.js';
 import { classifyAudit } from './audit.js';
 import type { Guild, GuildMember, ChatInputCommandInteraction, ModalSubmitInteraction, ButtonInteraction } from 'discord.js';
@@ -152,7 +153,7 @@ client.on(Events.InteractionCreate,async interaction=>{
   try{
    const config=await gachaStore.settings(interaction.guild.id);if(!config.resultChannel)throw new Error('ยังไม่ได้ตั้งห้องผลสุ่ม');
    const preflight=await textChannel(interaction.guild,config.resultChannel);const bot=await interaction.guild.members.fetchMe();if(!preflight.permissionsFor(bot).has([PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.EmbedLinks]))throw new Error('บอทไม่มีสิทธิ์ส่งผลในห้องที่ตั้งค่า');
-   reserveAttempted=true;const result=await gachaStore.reserve(interaction.id,interaction.guild.id,interaction.user.id,()=>randomInt(2**48)/2**48);
+   reserveAttempted=true;const result=await gachaStore.reserve(interaction.id,interaction.guild.id,interaction.user.id,secureGachaRandom);
    claimed=await gachaStore.claim(interaction.id,interaction.guild.id);if(!claimed)return;
    const channel=await textChannel(interaction.guild,result.resultChannel);if(!channel.permissionsFor(bot).has([PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.EmbedLinks]))throw new Error('บอทไม่มีสิทธิ์ส่งผลในห้องที่ตั้งค่า');
    await interaction.guild.roles.fetch();const role=await interaction.guild.roles.fetch(result.roleId,{force:true});if(!role||role.id===interaction.guild.id||role.managed||hasUnsafeRolePermissions(role.permissions.bitfield)||await hasRoleGrants(interaction.guild,result.roleId)||await isPunishmentRole(interaction.guild.id,result.roleId)||!bot.permissions.has(PermissionFlagsBits.ManageRoles)||bot.roles.highest.comparePositionTo(role)<=0)throw new Error('บอทไม่สามารถให้ยศนี้ได้ โปรดให้ผู้ดูแลตรวจสอบ');

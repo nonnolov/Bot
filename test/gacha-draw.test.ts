@@ -19,3 +19,8 @@ test('early epic resets misses and invalid configurations fail closed',()=>{
  assert.throws(()=>drawGacha([...tiers,{...tiers[0]}],0,5,2,()=>0));
  assert.throws(()=>drawGacha(tiers.map((t,i)=>i===1?{...t,roles:['a']}:t),0,5,2,()=>0));
 });
+test('secure random generator supplies values usable for a draw',async()=>{
+ const {secureGachaRandom}=await import('../src/gacha-draw.js');
+ for(let i=0;i<30;i++){const value=secureGachaRandom();assert.ok(value>=0&&value<1);}
+ const result=drawGacha(tiers,0,5,2,secureGachaRandom);assert.ok(result.tierId);
+});
