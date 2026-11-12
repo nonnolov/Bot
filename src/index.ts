@@ -1,3 +1,4 @@
+import {publishPanelResult,privatePanelResult,validateResultChannels} from './gacha-panel-result.js';
 import {secureGachaRandom} from './gacha-draw.js';
 import { banMatches } from './timed-ban.js';
 import { classifyAudit } from './audit.js';
@@ -151,7 +152,7 @@ client.on(Events.InteractionCreate,async interaction=>{
  if(interaction.isButton()&&interaction.customId==='gacha_roll'){
   await interaction.deferUpdate();let reserveAttempted=false,claimed=false;activeGacha.add(interaction.id);
   try{
-   const config=await gachaStore.settings(interaction.guild.id);if(!config.resultChannel)throw new Error('ยังไม่ได้ตั้งห้องผลสุ่ม');
+   const config=await gachaStore.settings(interaction.guild.id);if(!config.resultChannel)throw new Error('ยังไม่ได้ตั้งห้องผลสุ่ม');validateResultChannels(interaction.channelId,config.resultChannel);
    const preflight=await textChannel(interaction.guild,config.resultChannel);const bot=await interaction.guild.members.fetchMe();if(!preflight.permissionsFor(bot).has([PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.EmbedLinks]))throw new Error('บอทไม่มีสิทธิ์ส่งผลในห้องที่ตั้งค่า');
    reserveAttempted=true;const result=await gachaStore.reserve(interaction.id,interaction.guild.id,interaction.user.id,secureGachaRandom);
    claimed=await gachaStore.claim(interaction.id,interaction.guild.id);if(!claimed)return;
@@ -160,8 +161,11 @@ client.on(Events.InteractionCreate,async interaction=>{
    const member=await interaction.guild.members.fetch({user:interaction.user.id,force:true});const duplicate=member.roles.cache.has(role.id);
    if(!duplicate)await member.roles.add(role.id,`gacha:${interaction.id}`);
    const account=await voiceConnection.store.account(interaction.guild.id,interaction.user.id);
-   await channel.send({embeds:[gachaResult({user:interaction.user.id,avatar:interaction.user.displayAvatarURL(),tier:result.tierId,role:result.roleId,rate:result.rate,remaining:Math.max(1,result.limit-result.misses),coins:account.tokens,price:result.price,duplicate,guaranteed:result.guaranteed},gachaEmojis(interaction.guild,channel.permissionsFor(bot).has(PermissionFlagsBits.UseExternalEmojis)))],allowedMentions:{parse:[]}});
+   const resultEmbed=gachaResult({user:interaction.user.id,avatar:interaction.user.displayAvatarURL(),tier:result.tierId,role:result.roleId,rate:result.rate,remaining:Math.max(1,result.limit-result.misses),coins:account.tokens,price:result.price,duplicate,guaranteed:result.guaranteed},gachaEmojis(interaction.guild,channel.permissionsFor(bot).has(PermissionFlagsBits.UseExternalEmojis)));
+   await channel.send({embeds:[resultEmbed],allowedMentions:{parse:[]}});
    await gachaStore.finish(interaction.id,interaction.guild.id,'done');
+   const published=await publishPanelResult(interaction.channelId,channel.id,()=>interaction.followUp(privatePanelResult(resultEmbed)));
+   if(!published)await interaction.followUp({content:`สุ่มสำเร็จแล้ว ดูผลได้ที่ <#${channel.id}> แต่แสดงผลในห้องตู้ไม่สำเร็จ`,ephemeral:true,allowedMentions:{parse:[]}}).catch(()=>{});
   }catch(error){console.error('Gacha draw failed:',error);if(claimed)await gachaStore.finish(interaction.id,interaction.guild.id,'review').catch(()=>{});const content=error instanceof GachaExpectedError?`สุ่มไม่ได้: ${error.message}`:reserveAttempted?'ยังยืนยันผลการสุ่มไม่ได้ กรุณาตรวจสอบยอดและให้ผู้ดูแลตรวจสอบรายการค้างก่อนสุ่มใหม่':`สุ่มไม่ได้: ${error instanceof Error?error.message:'กรุณาลองใหม่ภายหลัง'}`;await interaction.followUp({content,ephemeral:true}).catch(()=>{});}finally{activeGacha.delete(interaction.id);}return;
  }
  if(interaction.isButton()&&interaction.customId==='gacha_exchange'){

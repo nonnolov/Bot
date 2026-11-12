@@ -1,0 +1,5 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';import {publishPanelResult,privatePanelResult,validateResultChannels} from '../src/gacha-panel-result.js';import {EmbedBuilder,MessageFlags} from 'discord.js';
+test('publishes to the panel when result and panel channels differ',async()=>{let count=0;assert.equal(await publishPanelResult('panel','history',async()=>{count++;}),true);assert.equal(count,1);});
+test('avoids duplicates in one shared channel and tolerates delivery failure',async()=>{let count=0;assert.equal(await publishPanelResult('same','same',async()=>{count++;}),true);assert.equal(count,0);assert.equal(await publishPanelResult('panel','history',async()=>{throw new Error('unavailable')}),false);});
+
+test('panel result is private and public history must be separate',()=>{const e=new EmbedBuilder().setTitle('result');const payload=privatePanelResult(e);assert.equal(payload.flags,MessageFlags.Ephemeral);assert.equal(payload.embeds[0],e);assert.throws(()=>validateResultChannels('same','same'),/แยก/);assert.doesNotThrow(()=>validateResultChannels('panel','history'));});
