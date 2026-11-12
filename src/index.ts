@@ -23,6 +23,7 @@ import {installVoiceGateway} from './voice-gateway.js';
 import {voicePointsEmbed} from './voice-points-ui.js';
 import {gachaBalance,gachaExchangeModal,gachaExchangeSuccess,gachaPanel,gachaList,gachaResult} from './gacha-ui.js';
 import {GachaExchange} from './gacha-exchange.js';
+import {PointGrant} from './point-grant.js';
 import {GachaStore,GachaExpectedError,type GachaConfig} from './gacha-store.js';
 import {bulkRolePicker,bulkRoleConfirmation,planBulkRoles,applyBulkRoles,type BulkPlan} from './gacha-bulk.js';
 import {hasUnsafeRoleOverwrite,hasUnsafeRolePermissions,gachaRoleIssue} from './gacha-role-safety.js';
@@ -47,6 +48,7 @@ const { eligibleStaffRole, staffPicker } = await import('./staff-ui.js');
 const client=new Client({rest:proxyAgent?{agent:proxyAgent}:{},intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMembers,GatewayIntentBits.GuildModeration,GatewayIntentBits.GuildVoiceStates,GatewayIntentBits.GuildExpressions]});
 const voiceTracker=new VoiceTracker(voiceConnection.store);
 const gachaExchange=new GachaExchange(voiceConnection.transaction);
+const pointGrant=new PointGrant(voiceConnection.transaction);
 const gachaStore=new GachaStore(voiceConnection.transaction);
 const lotteryStore=new LotteryStore(voiceConnection.transaction);
 const activeLotteryAnnouncements=new Set<string>();
@@ -307,6 +309,9 @@ client.on(Events.InteractionCreate,async interaction=>{
 client.on(Events.InteractionCreate,async interaction=>{if(!interaction.isChatInputCommand()||!interaction.inCachedGuild())return;const i:ChatInputCommandInteraction<'cached'>=interaction;
  if(i.commandName==='ลอตเตอรี่'){
   await i.deferReply({flags:MessageFlags.Ephemeral});await showLotteryWallet(i);return;
+ }
+ if(i.commandName==='เพิ่มแต้ม'){
+  await i.deferReply({ephemeral:true});let attempted=false;try{const actor=await i.guild.members.fetch({user:i.user.id,force:true});await checkBotAdmin(actor);const user=i.options.getUser('สมาชิก',true);if(user.bot)throw new Error('ไม่สามารถเพิ่มแต้มให้บอท');const amount=i.options.getNumber('จำนวน',true);if(!Number.isFinite(amount)||amount<=0||amount>1000000||Math.abs(amount*1000-Math.round(amount*1000))>1e-7)throw new Error('จำนวนแต้มต้องมากกว่า 0 ถึง 1,000,000 และมีทศนิยมไม่เกิน 3 ตำแหน่ง');attempted=true;const applied=await pointGrant.add(i.id,i.guild.id,user.id,actor.id,amount);await i.editReply({content:`${applied?'เพิ่ม':'รายการนี้เพิ่มไปแล้ว'} **${amount} แต้ม** ให้ <@${user.id}> แล้ว`,allowedMentions:{parse:[]}});}catch(e){console.error('Point grant failed:',e);await i.editReply(attempted?'ไม่สามารถยืนยันผลการเพิ่มแต้มได้ กรุณาตรวจยอดก่อนทำรายการซ้ำ':`เกิดข้อผิดพลาด: ${e instanceof Error?e.message:'ไม่ทราบสาเหตุ'}`);}return;
  }
  if(i.commandName==='แต้ม'){
   await i.deferReply();let snapshot:Awaited<ReturnType<typeof voiceTracker.snapshot>>;

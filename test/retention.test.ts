@@ -126,9 +126,9 @@ test('summons channel survives backup and old backups without it remain restorab
  const dir=await mkdtemp(join(tmpdir(),'bot-summons-backup-'));const source=new PGlite();const target=new PGlite();const oldTarget=new PGlite();
  try{
   const db=await PostgresStore.create(source);const restored=await PostgresStore.create(target);const old=await PostgresStore.create(oldTarget);
-  await db.configureSummonsChannel('g','summons');const file=await performMaintenance(source,dir,Date.now());
-  await restoreBackup(target,file);assert.equal(await restored.summonsChannel('g'),'summons');
-  const lines=(await readFile(file,'utf8')).trimEnd().split('\n').map(line=>JSON.parse(line)).filter(line=>line.type!=='footer');
+  await db.configureSummonsChannel('g','summons');await source.query("INSERT INTO bot_private.point_grants(id,guild_id,user_id,actor_id,amount_milli,created_at) VALUES('grant','g','u','a',1250,$1)",[Date.now()]);const file=await performMaintenance(source,dir,Date.now());
+  await restoreBackup(target,file);assert.equal(await restored.summonsChannel('g'),'summons');assert.equal((await target.query('SELECT * FROM bot_private.point_grants')).rows.length,1);
+  const lines=(await readFile(file,'utf8')).trimEnd().split('\n').map(line=>JSON.parse(line)).filter(line=>line.type!=='footer'&&line.table!=='point_grants');
   lines[0].version=5;for(const line of lines)if(line.type==='row'&&line.table==='config')delete line.row.summons_channel;
   const body=lines.map(line=>JSON.stringify(line)+'\n').join('');const oldFile=join(dir,'v5.jsonl');
   await writeFile(oldFile,body+JSON.stringify({type:'footer',sha256:createHash('sha256').update(body).digest('hex')})+'\n');
@@ -145,11 +145,11 @@ test('new backups preserve point balances and version-1 backups remain restorabl
   assert.equal((await target.query('SELECT * FROM bot_private.voice_accounts')).rows.length,1);
   assert.equal((await target.query('SELECT * FROM bot_private.bot_admin_roles')).rows.length,1);
   const lines=(await readFile(file,'utf8')).trimEnd().split('\n').map(line=>JSON.parse(line));
-  const oldLines=lines.filter(line=>line.type!=='footer'&&!['voice_rates','voice_accounts','bot_admin_roles','gacha_settings','gacha_exchanges','gacha_pity','gacha_draws','lottery_settings','lottery_rounds','lottery_tickets'].includes(line.table));oldLines[0].version=1;
+  const oldLines=lines.filter(line=>line.type!=='footer'&&!['voice_rates','voice_accounts','bot_admin_roles','gacha_settings','gacha_exchanges','gacha_pity','gacha_draws','lottery_settings','lottery_rounds','lottery_tickets','point_grants'].includes(line.table));oldLines[0].version=1;
   const body=oldLines.map(line=>JSON.stringify(line)+'\n').join('');const hash=createHash('sha256').update(body).digest('hex');
   const oldFile=join(dir,'old.jsonl');await writeFile(oldFile,body+JSON.stringify({type:'footer',sha256:hash})+'\n');
   await restoreBackup(oldTarget,oldFile);assert.equal((await oldTarget.query('SELECT * FROM bot_private.voice_accounts')).rows.length,0);
-  const version2=lines.filter(line=>line.type!=='footer'&&!['gacha_settings','gacha_exchanges','gacha_pity','gacha_draws','lottery_settings','lottery_rounds','lottery_tickets'].includes(line.table));version2[0].version=2;
+  const version2=lines.filter(line=>line.type!=='footer'&&!['gacha_settings','gacha_exchanges','gacha_pity','gacha_draws','lottery_settings','lottery_rounds','lottery_tickets','point_grants'].includes(line.table));version2[0].version=2;
   const v2Body=version2.map(line=>JSON.stringify(line)+'\n').join('');const v2File=join(dir,'v2.jsonl');await writeFile(v2File,v2Body+JSON.stringify({type:'footer',sha256:createHash('sha256').update(v2Body).digest('hex')})+'\n');
   const v2Target=new PGlite();try{await PostgresStore.create(v2Target);await restoreBackup(v2Target,v2File);assert.equal((await v2Target.query('SELECT * FROM bot_private.voice_accounts')).rows.length,1);}finally{await v2Target.close();}
  }finally{await source.close();await target.close();await oldTarget.close();await rm(dir,{recursive:true,force:true});}
