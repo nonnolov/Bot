@@ -1,0 +1,2 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';import {eventStartEmbed,eventDuration} from '../src/event-ui.js';
+test('announcement shows both configurable multipliers and effective rates',()=>{const e=eventStartEmbed({base:1.25,multiplier:2,media:1.25,minutes:2880,endsAt:1794668400000,replaced:true}).toJSON();assert.match(e.description!,/×1.25/);assert.match(e.description!,/3.125 แต้ม\/ชั่วโมง/);assert.match(e.description!,/2 วัน/);assert.match(e.description!,/แทนที่/);assert.equal(eventDuration(1501),'1 วัน 1 ชั่วโมง 1 นาที');});

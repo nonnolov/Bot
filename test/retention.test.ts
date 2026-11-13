@@ -149,7 +149,7 @@ test('new backups preserve point balances and version-1 backups remain restorabl
   const body=oldLines.map(line=>JSON.stringify(line)+'\n').join('');const hash=createHash('sha256').update(body).digest('hex');
   const oldFile=join(dir,'old.jsonl');await writeFile(oldFile,body+JSON.stringify({type:'footer',sha256:hash})+'\n');
   await restoreBackup(oldTarget,oldFile);assert.equal((await oldTarget.query('SELECT * FROM bot_private.voice_accounts')).rows.length,0);
-  const version2=lines.filter(line=>line.type!=='footer'&&!['gacha_settings','gacha_exchanges','gacha_pity','gacha_draws','lottery_settings','lottery_rounds','lottery_tickets','point_grants'].includes(line.table));version2[0].version=2;
+  const version2=lines.filter(line=>line.type!=='footer'&&!['gacha_settings','gacha_exchanges','gacha_pity','gacha_draws','lottery_settings','lottery_rounds','lottery_tickets','point_grants'].includes(line.table));version2[0].version=2;for(const line of version2)if(line.type==='row'&&line.table==='voice_rates'){delete line.row.event_multiplier;delete line.row.event_end;delete line.row.event_media_multiplier;delete line.row.event_channel;delete line.row.event_notice;}
   const v2Body=version2.map(line=>JSON.stringify(line)+'\n').join('');const v2File=join(dir,'v2.jsonl');await writeFile(v2File,v2Body+JSON.stringify({type:'footer',sha256:createHash('sha256').update(v2Body).digest('hex')})+'\n');
   const v2Target=new PGlite();try{await PostgresStore.create(v2Target);await restoreBackup(v2Target,v2File);assert.equal((await v2Target.query('SELECT * FROM bot_private.voice_accounts')).rows.length,1);}finally{await v2Target.close();}
  }finally{await source.close();await target.close();await oldTarget.close();await rm(dir,{recursive:true,force:true});}

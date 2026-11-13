@@ -1,7 +1,7 @@
 import {performance} from 'node:perf_hooks';
 import type {VoiceTracker} from './voice-tracker.js';
 
-type VoiceMember={id:string;connected:boolean;bot?:boolean};
+type VoiceMember={id:string;connected:boolean;bot?:boolean;media?:boolean};
 type Observed={members:Map<string,VoiceMember>};
 export class VoicePresence{
  private readonly guilds=new Map<string,Observed>();
@@ -24,10 +24,10 @@ export class VoicePresence{
   const observed=this.guilds.get(guild);if(!observed)return;
   if(!member.connected){observed.members.delete(member.id);await this.tracker.leave(guild,member.id,at);return;}
   const current={...member};observed.members.set(member.id,current);
-  if(current.bot!==undefined){await this.tracker.join(guild,current.id,current.bot,at);return;}
+  if(current.bot!==undefined){await this.tracker.join(guild,current.id,current.bot,at,current.media??false);return;}
   let bot:boolean;try{bot=await this.lookup(guild,current.id);}catch{return;}
   if(this.guilds.get(guild)!==observed||observed.members.get(current.id)!==current)return;
-  current.bot=bot;await this.tracker.join(guild,current.id,bot,this.clock());
+  current.bot=bot;await this.tracker.join(guild,current.id,bot,this.clock(),current.media??false);
  }
  async pauseGuild(guild:string,at=this.clock()){
   if(!this.guilds.delete(guild))return;await this.tracker.stopGuild(guild,at);

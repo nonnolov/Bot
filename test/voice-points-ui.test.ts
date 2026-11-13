@@ -13,3 +13,4 @@ test('renders offline and untracked sessions without inventing a session time',(
  const result=voicePointsEmbed({userId:'123',username:'saya',avatar:'https://cdn.discordapp.com/embed/avatars/0.png',channelId:null,sessionMs:null,totalMs:0n,points:0n,tokens:0n,rateMilli:500}).toJSON();
  assert.ok(result.description?.includes('ไม่ได้อยู่ในห้องเสียง'));assert.ok(!result.description?.includes('รอบนี้'));
 });
+test('point card shows active event and its multipliers',()=>{const e=voicePointsEmbed({userId:'1',username:'test',avatar:'https://cdn.discordapp.com/embed/avatars/0.png',channelId:null,sessionMs:null,totalMs:0n,points:0n,tokens:0n,rateMilli:3125,event:{multiplier:2,mediaMultiplier:1.25,endsAt:1700000000000}}).toJSON();assert.match(e.description!,/อีเวนต์ ×2/);assert.match(e.description!,/×1.25/);assert.match(e.description!,/<t:1700000000:R>/);});
