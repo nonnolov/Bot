@@ -2,6 +2,9 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {PGlite} from '@electric-sql/pglite';
 import {PostgresStore} from '../src/postgres-store.js';
+test('event announcement channel is isolated by guild and can be changed',async()=>{
+ const sql=new PGlite();try{const db=await PostgresStore.create(sql);assert.equal(await db.eventChannel('g'),null);await db.configureEventChannel('g','a');await db.configureEventChannel('h','b');await db.configureEventChannel('g','c');assert.equal(await db.eventChannel('g'),'c');assert.equal(await db.eventChannel('h'),'b');}finally{await sql.close();}
+});
 test('summons channel is stored per guild and can be updated',async()=>{
  const sql=new PGlite();const db=await PostgresStore.create(sql);
  assert.equal(await db.summonsChannel('a'),null);

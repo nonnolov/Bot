@@ -126,10 +126,10 @@ test('summons channel survives backup and old backups without it remain restorab
  const dir=await mkdtemp(join(tmpdir(),'bot-summons-backup-'));const source=new PGlite();const target=new PGlite();const oldTarget=new PGlite();
  try{
   const db=await PostgresStore.create(source);const restored=await PostgresStore.create(target);const old=await PostgresStore.create(oldTarget);
-  await db.configureSummonsChannel('g','summons');await source.query("INSERT INTO bot_private.point_grants(id,guild_id,user_id,actor_id,amount_milli,created_at) VALUES('grant','g','u','a',1250,$1)",[Date.now()]);const file=await performMaintenance(source,dir,Date.now());
-  await restoreBackup(target,file);assert.equal(await restored.summonsChannel('g'),'summons');assert.equal((await target.query('SELECT * FROM bot_private.point_grants')).rows.length,1);
+  await db.configureSummonsChannel('g','summons');await db.configureEventChannel('g','event-room');await source.query("INSERT INTO bot_private.point_grants(id,guild_id,user_id,actor_id,amount_milli,created_at) VALUES('grant','g','u','a',1250,$1)",[Date.now()]);const file=await performMaintenance(source,dir,Date.now());
+  await restoreBackup(target,file);assert.equal(await restored.summonsChannel('g'),'summons');assert.equal(await restored.eventChannel('g'),'event-room');assert.equal((await target.query('SELECT * FROM bot_private.point_grants')).rows.length,1);
   const lines=(await readFile(file,'utf8')).trimEnd().split('\n').map(line=>JSON.parse(line)).filter(line=>line.type!=='footer'&&line.table!=='point_grants');
-  lines[0].version=5;for(const line of lines)if(line.type==='row'&&line.table==='config')delete line.row.summons_channel;
+  lines[0].version=5;for(const line of lines)if(line.type==='row'&&line.table==='config'){delete line.row.summons_channel;delete line.row.event_announcement_channel;}
   const body=lines.map(line=>JSON.stringify(line)+'\n').join('');const oldFile=join(dir,'v5.jsonl');
   await writeFile(oldFile,body+JSON.stringify({type:'footer',sha256:createHash('sha256').update(body).digest('hex')})+'\n');
   await restoreBackup(oldTarget,oldFile);assert.equal(await old.summonsChannel('g'),null);
