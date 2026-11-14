@@ -19,6 +19,7 @@ ALTER TABLE voice_rates ADD COLUMN IF NOT EXISTS event_channel TEXT;
 ALTER TABLE voice_rates ADD COLUMN IF NOT EXISTS event_notice TEXT NOT NULL DEFAULT 'none';
 CREATE TABLE IF NOT EXISTS voice_accounts(guild_id TEXT NOT NULL,user_id TEXT NOT NULL,point_units BIGINT NOT NULL DEFAULT 0 CHECK(point_units>=0),time_ms BIGINT NOT NULL DEFAULT 0 CHECK(time_ms>=0),tokens BIGINT NOT NULL DEFAULT 0 CHECK(tokens>=0),session_id TEXT NOT NULL,credit_seq BIGINT NOT NULL DEFAULT 0 CHECK(credit_seq>=0),PRIMARY KEY(guild_id,user_id));
 CREATE TABLE IF NOT EXISTS staff_application_settings(guild_id TEXT PRIMARY KEY,panel_channel TEXT NOT NULL,category_id TEXT NOT NULL,staff_role TEXT NOT NULL,panel_message TEXT NOT NULL,archive_category TEXT);
+ALTER TABLE staff_application_settings ADD COLUMN IF NOT EXISTS result_channel TEXT;
 ALTER TABLE staff_application_settings ENABLE ROW LEVEL SECURITY;
 CREATE TABLE IF NOT EXISTS voice_invite_settings(guild_id TEXT PRIMARY KEY,panel_channel TEXT NOT NULL,output_channel TEXT NOT NULL,role_id TEXT NOT NULL,panel_message TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS voice_invite_cooldowns(guild_id TEXT NOT NULL,user_id TEXT NOT NULL,request_id TEXT NOT NULL,created_at BIGINT NOT NULL,PRIMARY KEY(guild_id,user_id));
