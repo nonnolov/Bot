@@ -34,3 +34,8 @@ test('result displays the tier rate, member avatar, pity and duplicate status',(
  const e=gachaResult({user:'123',avatar:'https://cdn.discordapp.com/embed/avatars/0.png',tier:'Epic',role:'456',rate:1500,remaining:5,coins:5n,price:5,duplicate:true,guaranteed:true}).toJSON();
  assert.match(e.description!,/การันตี/);assert.equal(e.thumbnail?.url,'https://cdn.discordapp.com/embed/avatars/0.png');assert.ok(e.fields?.some(f=>f.value==='**15%**'));assert.ok(e.fields?.some(f=>f.value.includes('มีอยู่แล้ว')));
 });
+test('Eclipse describes its special benefits without changing other tiers',()=>{
+ const e=gachaList({price:5,limit:5,minimumRank:1,tiers:[{id:'Eclipse',weight:20,rank:2,roles:['123']},{id:'Other',weight:9980,rank:1,roles:['456']}]}).toJSON();
+ const eclipse=e.fields!.find(f=>f.name.includes('ECLIPSE'))!;assert.match(eclipse.value,/ปิดไมค์สมาชิก/);assert.match(eclipse.value,/ไม่ติดเวลารอ/);assert.match(eclipse.value,/<@&123>/);
+ assert.match(e.fields!.find(f=>f.name.includes('OTHER'))!.value,/รางวัลจากตู้กาชาปันสุข/);
+});
