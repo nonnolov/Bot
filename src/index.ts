@@ -17,6 +17,7 @@ import {createGuildRegistrar, registerGuildCommands} from './auto-register.js';
 import {commands} from './commands.js';
 import {messagePanel,messageModal,publicMessage,deliverMessage,validateMessageRecipient} from './message-board.js';
 import {MessageReplies,replyButton,replyModal,privateReply} from './message-reply.js';
+import {VoiceInvite,invitePanel,inviteModal,inviteMessage} from './voice-invite.js';
 import {punishmentDurationSuffix,parseDuration} from './duration.js';
 import {eventStartEmbed,eventEndEmbed} from './event-ui.js';
 import {startBackupScheduler} from './backup-scheduler.js';
@@ -55,6 +56,7 @@ const gachaExchange=new GachaExchange(voiceConnection.transaction);
 const pointGrant=new PointGrant(voiceConnection.transaction);
 const gachaStore=new GachaStore(voiceConnection.transaction);
 const messageReplies=new MessageReplies(voiceConnection.transaction);
+const voiceInvite=new VoiceInvite(voiceConnection.transaction);
 const lotteryStore=new LotteryStore(voiceConnection.transaction);
 const activeLotteryAnnouncements=new Set<string>();
 const activeGacha=new Set<string>();
@@ -196,6 +198,17 @@ client.on(Events.InteractionCreate,async interaction=>{
    const account=await voiceConnection.store.account(interaction.guild.id,interaction.user.id);
    await interaction.editReply({embeds:[gachaExchangeSuccess(amount,account.points,account.tokens,gachaEmojis(interaction.guild,interaction.appPermissions?.has(PermissionFlagsBits.UseExternalEmojis)??false))],allowedMentions:{parse:[]}});
   }catch(error){console.error('Gacha exchange failed:',error);await interaction.editReply(exchangeAttempted?'ผลการแลกยังยืนยันไม่ได้ กรุณาตรวจสอบยอดก่อนทำซ้ำ':`ไม่สามารถแลกได้: ${error instanceof Error?error.message:'กรุณาลองใหม่ภายหลัง'}`);}return;
+ }
+ if(interaction.isButton()&&interaction.customId==='voice-invite-open'){
+  try{const settings=await voiceInvite.settings(interaction.guild.id);if(!settings||settings.panelChannel!==interaction.channelId||settings.panelMessage!==interaction.message.id)throw new Error('แผงนี้ไม่ได้ใช้งานแล้ว กรุณาใช้แผงปัจจุบัน');await interaction.showModal(inviteModal(settings.panelMessage));}catch(error){if(!interaction.replied&&!interaction.deferred)await interaction.reply({content:`ไม่สามารถชวนได้: ${error instanceof Error?error.message:'กรุณาลองใหม่'}`,ephemeral:true});}return;
+ }
+ if(interaction.isModalSubmit()&&interaction.customId.startsWith('voice-invite-submit:')){
+  await interaction.deferReply({ephemeral:true});let claimed=false;
+  try{const panel=interaction.customId.slice('voice-invite-submit:'.length);if(!/^\d{17,20}$/.test(panel))throw new Error('แบบฟอร์มไม่ถูกต้อง');const settings=await voiceInvite.settings(interaction.guild.id);if(!settings||settings.panelMessage!==panel||settings.panelChannel!==interaction.channelId)throw new Error('แผงนี้ไม่ได้ใช้งานแล้ว กรุณาเปิดแผงปัจจุบันอีกครั้ง');const text=interaction.fields.getTextInputValue('message').trim();if(!text)throw new Error('กรุณาเขียนข้อความชวน');
+   let state;try{state=await interaction.guild.voiceStates.fetch(interaction.user.id,{force:true});}catch(error:unknown){if((error as {code?:number}).code===10065)throw new Error('กรุณาเข้าห้องเสียงก่อนส่งคำชวน');throw error;}if(!state.channelId)throw new Error('กรุณาเข้าห้องเสียงก่อนส่งคำชวน');
+   const voice=await interaction.guild.channels.fetch(state.channelId);if(!voice||(voice.type!==ChannelType.GuildVoice&&voice.type!==ChannelType.GuildStageVoice))throw new Error('ไม่พบห้องเสียง');const channel=await textChannel(interaction.guild,settings.outputChannel);const bot=await interaction.guild.members.fetchMe({force:true});const role=await interaction.guild.roles.fetch(settings.role,{force:true});if(!role||role.id===interaction.guild.id)throw new Error('ไม่พบยศแจ้งเตือน กรุณาติดต่อผู้ดูแล');if(!channel.permissionsFor(bot).has([PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.EmbedLinks]))throw new Error('บอทไม่มีสิทธิ์ส่งข้อความในห้องชวน');if(!role.mentionable&&!channel.permissionsFor(bot).has(PermissionFlagsBits.MentionEveryone))throw new Error('ยศแจ้งเตือนยังไม่อนุญาตให้แท็ก กรุณาติดต่อผู้ดูแล');
+   if(!await voiceInvite.claim(interaction.guild.id,interaction.user.id,interaction.id,Date.now()))throw new Error('คุณชวนไปแล้ว กรุณารอให้ครบ 15 นาที');claimed=true;await channel.send(inviteMessage({guild:interaction.guild.id,user:interaction.user.id,voice:voice.id,role:role.id,message:text}));await interaction.editReply(`ส่งคำชวนแล้วที่ <#${channel.id}>`);
+  }catch(error){console.error('Voice invite failed:',error);await interaction.editReply(claimed?'ยังยืนยันการส่งคำชวนไม่ได้ กรุณาตรวจห้องชวนก่อนลองอีกครั้ง':`ชวนไม่ได้: ${error instanceof Error?error.message:'กรุณาลองใหม่'}`);}return;
  }
  if(interaction.isButton() && interaction.customId.startsWith('message-reply:')){
   try{const id=interaction.customId.slice('message-reply:'.length);if(!/^[a-f0-9-]{36}$/.test(id))throw new Error('ปุ่มตอบกลับไม่ถูกต้อง');const letter=await messageReplies.lookup(id,interaction.guild.id,interaction.channelId,interaction.message.id,interaction.user.id);if(!letter)throw new Error('เฉพาะผู้รับที่ระบุเท่านั้นที่ตอบได้ หรือจดหมายหมดอายุแล้ว');await interaction.showModal(replyModal(id));}catch(error){if(!interaction.replied&&!interaction.deferred)await interaction.reply({content:`ตอบกลับไม่ได้: ${error instanceof Error?error.message:'กรุณาลองใหม่'}`,ephemeral:true});}return;
@@ -352,7 +365,7 @@ client.on(Events.InteractionCreate,async interaction=>{if(!interaction.isChatInp
  }
  if(i.commandName==='ลงโทษ') {await i.deferReply({ephemeral:true});try {await checkStaff(i.member);const user=i.options.getUser('ผู้ใช้',true);const roles=(await db.config(i.guild.id)).roles.flatMap(id=>{const role=i.guild.roles.cache.get(id);return role?[{id:role.id,name:role.name}]:[]});const context=i.id;pendingForms.set(context,{guild:i.guild.id,actor:i.user.id,target:user.id,roles});setTimeout(()=>pendingForms.delete(context),15*60_000).unref();await i.editReply({...actionPicker(user.id,i.user.id,context),allowedMentions:{parse:[]}});}catch(e){console.error('Form failed:',e);await i.editReply(`เกิดข้อผิดพลาด: ${e instanceof Error?e.message:'ไม่ทราบสาเหตุ'}`);}return;}
  await i.deferReply({ephemeral:true});try{const g=i.guild;const actor=await g.members.fetch({user:i.user.id,force:true});const config=await db.config(g.id);const name=i.commandName;
- if(['ตั้งค่า','ตั้งค่าฝากบอก','ตั้งยศลงโทษ','ตั้งยศทีมงาน','ลบยศทีมงาน','ตั้งค่าห้องหมดโทษ','ตั้งห้องเรียกตัว','ตั้งค่าอัตราแต้ม','ตั้งห้องประกาศอีเว้น','อีเว้น','จบอีเว้น','ตั้งค่ากาชา','ตั้งค่าทียร์','ลบทียร์','ตั้งยศกาชา','ลบยศกาชา','ตั้งราคากาชา','ตั้งการันตีกาชา','ตั้งค่าลอตเตอรี่','สร้างตู้ลอตเตอรี่'].includes(name))await checkBotAdmin(actor);
+ if(['ตั้งค่า','ตั้งค่าฝากบอก','ตั้งค่าชวนลงห้อง','ตั้งยศลงโทษ','ตั้งยศทีมงาน','ลบยศทีมงาน','ตั้งค่าห้องหมดโทษ','ตั้งห้องเรียกตัว','ตั้งค่าอัตราแต้ม','ตั้งห้องประกาศอีเว้น','อีเว้น','จบอีเว้น','ตั้งค่ากาชา','ตั้งค่าทียร์','ลบทียร์','ตั้งยศกาชา','ลบยศกาชา','ตั้งราคากาชา','ตั้งการันตีกาชา','ตั้งค่าลอตเตอรี่','สร้างตู้ลอตเตอรี่'].includes(name))await checkBotAdmin(actor);
  if(name==='สร้างตู้ลอตเตอรี่'){
   await gachaAdminLocks.run(g.id,async()=>{const settings=await lotteryStore.settings(g.id);if(!settings)throw new LotteryExpectedError('กรุณาใช้ /ตั้งค่าลอตเตอรี่ ก่อน');await lotteryChannel(g,settings.channel);
    const channel=await textChannel(g,i.options.getChannel('ห้อง',true).id);const bot=await g.members.fetchMe({force:true});if(!channel.permissionsFor(bot).has([PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.EmbedLinks,PermissionFlagsBits.AttachFiles]))throw new Error('บอทต้องเห็นห้อง ส่งข้อความ ฝังลิงก์ และแนบไฟล์ได้');
@@ -426,6 +439,12 @@ client.on(Events.InteractionCreate,async interaction=>{if(!interaction.isChatInp
   const role=i.options.getRole('ยศ',true);if(role.id===g.id)throw new Error('ไม่สามารถให้สิทธิ์ @everyone');
   if(name==='ตั้งยศผู้ดูแล')await db.addBotAdminRole(g.id,role.id);else await db.removeBotAdminRole(g.id,role.id);
   await i.editReply(name==='ตั้งยศผู้ดูแล'?'เพิ่มยศผู้ดูแลบอทแล้ว':'ลบยศผู้ดูแลบอทแล้ว');return;
+ }
+ if(name==='ตั้งค่าชวนลงห้อง'){
+  await gachaAdminLocks.run(g.id,async()=>{const panel=await textChannel(g,i.options.getChannel('ห้องปุ่ม',true).id),output=await textChannel(g,i.options.getChannel('ห้องชวน',true).id);const role=await g.roles.fetch(i.options.getRole('ยศแจ้งเตือน',true).id,{force:true});const bot=await g.members.fetchMe({force:true});if(!role||role.id===g.id)throw new Error('กรุณาเลือกยศแจ้งเตือนที่ไม่ใช่ @everyone');for(const c of [panel,output])if(!c.permissionsFor(bot).has([PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.EmbedLinks]))throw new Error('บอทต้องเห็นทั้งสองห้อง ส่งข้อความ และฝัง Embed ได้');if(!panel.permissionsFor(bot).has(PermissionFlagsBits.AttachFiles))throw new Error('บอทต้องมีสิทธิ์แนบไฟล์ในห้องแผงชวน');if(!role.mentionable&&!output.permissionsFor(bot).has(PermissionFlagsBits.MentionEveryone))throw new Error('เปิดให้สมาชิกแท็กยศนี้ได้ หรือให้บอทมีสิทธิ์ Mention Everyone ในห้องชวน');
+   const old=await voiceInvite.settings(g.id);let msg;if(old&&old.panelChannel===panel.id){try{const existing=await panel.messages.fetch(old.panelMessage);if(existing.author.id!==client.user?.id)throw new Error('แผงเดิมไม่ใช่ข้อความของบอท');msg=await existing.edit({...invitePanel(),attachments:[]});}catch(error){if((error as {code?:number}).code!==10008)throw error;}}
+   if(!msg)msg=await panel.send(invitePanel());await voiceInvite.configure(g.id,panel.id,output.id,role.id,msg.id);await i.editReply(`ตั้งแผงที่ <#${panel.id}> และห้องชวนที่ <#${output.id}> แล้ว${old&&old.panelChannel!==panel.id?' แผงเก่าจะใช้ไม่ได้':''}`);
+  });return;
  }
  if(name==='ตั้งค่าฝากบอก'){
   const panelId=i.options.getChannel('ห้องปุ่ม',true).id;const destinationId=i.options.getChannel('ห้องข้อความ',true).id;const logId=i.options.getChannel('ห้องทีมงาน',true).id;

@@ -32,3 +32,5 @@ test('staff role configuration supports adding and removing roles',()=>{
  }
  const command=commands.find(c=>c.name==='ลงโทษ')!.toJSON();assert.equal(command.default_member_permissions,null);
 });
+
+test('voice invite setup chooses panel channel, announcement channel and role',()=>{const command=commands.find(c=>c.name==='ตั้งค่าชวนลงห้อง')!.toJSON();assert.deepEqual(command.options?.map(o=>o.name),['ห้องปุ่ม','ห้องชวน','ยศแจ้งเตือน']);});

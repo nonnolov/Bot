@@ -42,6 +42,7 @@ export const commands=[
  base('จบอีเว้น','จบอีเวนต์คูณแต้มทันที',null),
  base('ตั้งค่าอัตราแต้ม','ตั้งอัตราแต้มที่ได้รับต่อชั่วโมง',null).addNumberOption(x=>x.setName('แต้มต่อชั่วโมง').setDescription('ตั้งได้ตั้งแต่ 0 ถึง 1000 ทศนิยมไม่เกิน 3 ตำแหน่ง').setRequired(true).setMinValue(0).setMaxValue(1000)),
  ...(['ตั้งยศผู้ดูแล','ลบยศผู้ดูแล'] as const).map(name=>base(name,'จัดการยศที่ตั้งค่าบอทได้',PermissionFlagsBits.Administrator).addRoleOption(x=>x.setName('ยศ').setDescription('ยศผู้ดูแลบอท').setRequired(true))),
+ base('ตั้งค่าชวนลงห้อง','ตั้งแผง ห้องชวน และยศแจ้งเตือน',null).addChannelOption(x=>x.setName('ห้องปุ่ม').setDescription('ห้องข้อความสำหรับแผงปุ่ม').addChannelTypes(ChannelType.GuildText).setRequired(true)).addChannelOption(x=>x.setName('ห้องชวน').setDescription('ห้องข้อความสำหรับประกาศชวน').addChannelTypes(ChannelType.GuildText).setRequired(true)).addRoleOption(x=>x.setName('ยศแจ้งเตือน').setDescription('ยศที่ต้องการแท็กเวลาชวน').setRequired(true)),
  base('ตั้งค่าฝากบอก','สร้างแผงฝากบอกและเลือกห้อง',null)
   .addChannelOption(x=>x.setName('ห้องปุ่ม').setDescription('ห้องสำหรับแผงปุ่ม').addChannelTypes(ChannelType.GuildText).setRequired(true))
   .addChannelOption(x=>x.setName('ห้องข้อความ').setDescription('ห้องแสดงข้อความฝากบอก').addChannelTypes(ChannelType.GuildText).setRequired(true))
