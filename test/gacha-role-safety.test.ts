@@ -20,3 +20,18 @@ test('allows ViewChannel while rejecting other server and channel permissions',(
  assert.equal(hasUnsafeRolePermissions(1024n),false);
  assert.equal(hasUnsafeRolePermissions(1024n|8192n),true);
 });
+test('only Eclipse permits mute members and manage messages at server and channel level',async()=>{
+ const {PermissionFlagsBits:p}=await import('discord.js');const allowed=p.ViewChannel|p.MuteMembers|p.ManageMessages;
+ assert.equal(hasUnsafeRolePermissions(allowed,'Eclipse'),false);
+ assert.equal(hasUnsafeRoleOverwrite([allowed],'eclipse'),false);
+ assert.equal(hasUnsafeRolePermissions(allowed,'Mythic'),true);
+ assert.equal(hasUnsafeRoleOverwrite([allowed],'Mythic'),true);
+ assert.equal(hasUnsafeRolePermissions(allowed|p.Administrator,'Eclipse'),true);
+ assert.equal(hasUnsafeRoleOverwrite([allowed|p.ManageChannels],'Eclipse'),true);
+});
+test('role validation applies the Eclipse allowance without relaxing other checks',async()=>{
+ const {PermissionFlagsBits:p}=await import('discord.js');const valid={exists:true,everyone:false,managed:false,permissions:p.MuteMembers|p.ManageMessages,channelGrant:false,punishment:false,botManageRoles:true,botAbove:true,actorAbove:true};
+ assert.equal(gachaRoleIssue({...valid,tier:'Eclipse'}),null);assert.match(gachaRoleIssue({...valid,tier:'Mythic'})!,/สิทธิ์/);
+ assert.match(gachaRoleIssue({...valid,tier:'Eclipse',punishment:true})!,/ลงโทษ/);
+ assert.match(gachaRoleIssue({...valid,tier:'Eclipse',permissions:valid.permissions|p.Administrator})!,/สิทธิ์/);
+});

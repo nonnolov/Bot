@@ -1,12 +1,12 @@
 import {PermissionFlagsBits} from 'discord.js';
-export function hasUnsafeRolePermissions(bits:bigint){return (bits & ~PermissionFlagsBits.ViewChannel)!==0n;}
-export function hasUnsafeRoleOverwrite(allowBits:Iterable<bigint>){for(const bits of allowBits)if(hasUnsafeRolePermissions(bits))return true;return false;}
-export function gachaRoleIssue(v:{exists:boolean;everyone:boolean;managed:boolean;permissions:bigint;channelGrant:boolean;punishment:boolean;botManageRoles:boolean;botAbove:boolean;actorAbove:boolean}):string|null{
+export function hasUnsafeRolePermissions(bits:bigint,tier=''){const allowed=PermissionFlagsBits.ViewChannel|(tier.toLowerCase()==='eclipse'?PermissionFlagsBits.MuteMembers|PermissionFlagsBits.ManageMessages:0n);return (bits & ~allowed)!==0n;}
+export function hasUnsafeRoleOverwrite(allowBits:Iterable<bigint>,tier=''){for(const bits of allowBits)if(hasUnsafeRolePermissions(bits,tier))return true;return false;}
+export function gachaRoleIssue(v:{exists:boolean;everyone:boolean;managed:boolean;permissions:bigint;channelGrant:boolean;punishment:boolean;botManageRoles:boolean;botAbove:boolean;actorAbove:boolean;tier?:string}):string|null{
  if(!v.exists)return 'ไม่พบยศในเซิร์ฟเวอร์';
  if(v.everyone)return 'ไม่สามารถใช้ยศ @everyone';
  if(v.managed)return 'ยศนี้จัดการโดยบอทหรือแอปอื่น';
- if(hasUnsafeRolePermissions(v.permissions))return 'ยศนี้มีสิทธิ์ระดับเซิร์ฟเวอร์นอกจากดูห้อง กรุณาตรวจสิทธิ์ของยศ';
- if(v.channelGrant)return 'ยศนี้มีสิทธิ์นอกจากดูห้องที่ตั้งเป็นอนุญาตในห้อง กรุณาตรวจสิทธิ์ห้องของยศ';
+ if(hasUnsafeRolePermissions(v.permissions,v.tier))return 'ยศนี้มีสิทธิ์ระดับเซิร์ฟเวอร์นอกเหนือจากที่ Tier นี้อนุญาต กรุณาตรวจสิทธิ์ของยศ';
+ if(v.channelGrant)return 'ยศนี้มีสิทธิ์นอกเหนือจากที่ Tier นี้อนุญาตในห้อง กรุณาตรวจสิทธิ์ห้องของยศ';
  if(v.punishment)return 'ยศนี้เป็นยศลงโทษหรือมีรายการลงโทษที่ยังไม่เสร็จ';
  if(!v.botManageRoles)return 'บอทไม่มีสิทธิ์จัดการยศ';
  if(!v.botAbove)return 'ยศนี้อยู่สูงกว่าหรือเท่ากับยศบอท';
