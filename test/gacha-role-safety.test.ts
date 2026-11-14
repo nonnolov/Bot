@@ -35,3 +35,10 @@ test('role validation applies the Eclipse allowance without relaxing other check
  assert.match(gachaRoleIssue({...valid,tier:'Eclipse',punishment:true})!,/ลงโทษ/);
  assert.match(gachaRoleIssue({...valid,tier:'Eclipse',permissions:valid.permissions|p.Administrator})!,/สิทธิ์/);
 });
+test('tier permission setting explicitly allows or forbids all permissions while legacy Eclipse keeps its limited allowance',async()=>{
+ const {tierPermissionMode}=await import('../src/gacha-role-safety.js');const {PermissionFlagsBits:p}=await import('discord.js');
+ assert.equal(tierPermissionMode({id:'Eclipse'}),'eclipse');assert.equal(tierPermissionMode({id:'Rare'}),'none');
+ assert.equal(tierPermissionMode({id:'Rare',allowPermissions:true}),'all');assert.equal(tierPermissionMode({id:'Eclipse',allowPermissions:false}),'none');
+ assert.equal(hasUnsafeRolePermissions(p.Administrator,'all'),false);assert.equal(hasUnsafeRoleOverwrite([p.ManageChannels],'all'),false);
+ assert.equal(hasUnsafeRolePermissions(p.Administrator,'none'),true);assert.equal(hasUnsafeRolePermissions(p.MuteMembers,'none'),true);
+});

@@ -33,7 +33,7 @@ import {GachaExchange} from './gacha-exchange.js';
 import {PointGrant} from './point-grant.js';
 import {GachaStore,GachaExpectedError,type GachaConfig} from './gacha-store.js';
 import {bulkRolePicker,bulkRoleConfirmation,planBulkRoles,applyBulkRoles,type BulkPlan} from './gacha-bulk.js';
-import {hasUnsafeRoleOverwrite,hasUnsafeRolePermissions,gachaRoleIssue} from './gacha-role-safety.js';
+import {hasUnsafeRoleOverwrite,hasUnsafeRolePermissions,gachaRoleIssue,tierPermissionMode} from './gacha-role-safety.js';
 import {LotteryStore,LotteryExpectedError} from './lottery-store.js';
 import {lotteryImage,lotteryReceipt,lotteryWallet,lotteryResult,lotteryPanel,lotteryBuyModal,isCurrentLotteryPanel} from './lottery-ui.js';
 import {parseHourlyRate} from './voice-points-store.js';
@@ -171,7 +171,7 @@ client.on(Events.InteractionCreate,async interaction=>{
    reserveAttempted=true;const result=await gachaStore.reserve(interaction.id,interaction.guild.id,interaction.user.id,secureGachaRandom);
    claimed=await gachaStore.claim(interaction.id,interaction.guild.id);if(!claimed)return;
    const channel=await textChannel(interaction.guild,result.resultChannel);if(!channel.permissionsFor(bot).has([PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.EmbedLinks]))throw new Error('บอทไม่มีสิทธิ์ส่งผลในห้องที่ตั้งค่า');
-   await interaction.guild.roles.fetch();const role=await interaction.guild.roles.fetch(result.roleId,{force:true});if(!role||role.id===interaction.guild.id||role.managed||hasUnsafeRolePermissions(role.permissions.bitfield,result.tierId)||await hasRoleGrants(interaction.guild,result.roleId,result.tierId)||await isPunishmentRole(interaction.guild.id,result.roleId)||!bot.permissions.has(PermissionFlagsBits.ManageRoles)||bot.roles.highest.comparePositionTo(role)<=0)throw new Error('บอทไม่สามารถให้ยศนี้ได้ โปรดให้ผู้ดูแลตรวจสอบ');
+   const currentSettings=await gachaStore.settings(interaction.guild.id);const selectedTier=currentSettings.tiers.find(t=>t.id===result.tierId&&t.roles.includes(result.roleId));if(!selectedTier)throw new Error('Tier หรือยศเปลี่ยนไประหว่างการสุ่ม');const permissionMode=tierPermissionMode(selectedTier);await interaction.guild.roles.fetch();const role=await interaction.guild.roles.fetch(result.roleId,{force:true});if(!role||role.id===interaction.guild.id||role.managed||hasUnsafeRolePermissions(role.permissions.bitfield,permissionMode)||await hasRoleGrants(interaction.guild,result.roleId,permissionMode)||await isPunishmentRole(interaction.guild.id,result.roleId)||!bot.permissions.has(PermissionFlagsBits.ManageRoles)||bot.roles.highest.comparePositionTo(role)<=0)throw new Error('บอทไม่สามารถให้ยศนี้ได้ โปรดให้ผู้ดูแลตรวจสอบ');
    const member=await interaction.guild.members.fetch({user:interaction.user.id,force:true});const duplicate=member.roles.cache.has(role.id);
    if(!duplicate)await member.roles.add(role.id,`gacha:${interaction.id}`);
    const account=await voiceConnection.store.account(interaction.guild.id,interaction.user.id);
@@ -296,8 +296,8 @@ client.on(Events.InteractionCreate,async interaction=>{
    if(action==='confirm'&&interaction.isButton()&&pending.plan){
     const plan=pending.plan;pendingBulkRoles.delete(id);const guild=interaction.guild;
     await gachaAdminLocks.run(guild.id,async()=>{
-     await guild.roles.fetch();const me=await guild.members.fetchMe({force:true});
-     for(const roleId of plan.roles){const role=await guild.roles.fetch(roleId,{force:true});const issue=gachaRoleIssue({exists:!!role,everyone:roleId===guild.id,managed:role?.managed??false,permissions:role?.permissions.bitfield??0n,channelGrant:role?await hasRoleGrants(guild,roleId,pending.tier):false,tier:pending.tier,punishment:role?await isPunishmentRole(guild.id,roleId):false,botManageRoles:me.permissions.has(PermissionFlagsBits.ManageRoles),botAbove:!!role&&me.roles.highest.comparePositionTo(role)>0,actorAbove:!!role&&(actor.id===guild.ownerId||actor.roles.highest.comparePositionTo(role)>0)});if(issue)throw new Error(`ยศ ${role?.name??roleId}: ${issue}`);}
+     const currentSettings=await gachaStore.settings(guild.id);const selectedTier=currentSettings.tiers.find(t=>t.id===pending.tier);if(!selectedTier)throw new Error('ไม่พบ Tier ที่เลือก');const permissionMode=tierPermissionMode(selectedTier);if(permissionMode==='all'&&!actor.permissions.has(PermissionFlagsBits.Administrator))throw new Error('ต้องมีสิทธิ์ Administrator เพื่อเพิ่มยศใน Tier ที่อนุญาตทุกสิทธิ์');await guild.roles.fetch();const me=await guild.members.fetchMe({force:true});
+     for(const roleId of plan.roles){const role=await guild.roles.fetch(roleId,{force:true});const issue=gachaRoleIssue({exists:!!role,everyone:roleId===guild.id,managed:role?.managed??false,permissions:role?.permissions.bitfield??0n,channelGrant:role?await hasRoleGrants(guild,roleId,permissionMode):false,tier:permissionMode,punishment:role?await isPunishmentRole(guild.id,roleId):false,botManageRoles:me.permissions.has(PermissionFlagsBits.ManageRoles),botAbove:!!role&&me.roles.highest.comparePositionTo(role)>0,actorAbove:!!role&&(actor.id===guild.ownerId||actor.roles.highest.comparePositionTo(role)>0)});if(issue)throw new Error(`ยศ ${role?.name??roleId}: ${issue}`);}
      const updated=await gachaStore.updateSettings(guild.id,c=>applyBulkRoles(c,pending.tier,plan));
      try{await refreshGachaList(guild,updated);await refreshGachaPanel(guild,updated);}catch(error){console.error('Gacha refresh failed:',error);await interaction.editReply({content:'บันทึกยศแล้ว แต่ปรับปรุงข้อความกาชาไม่สำเร็จ กรุณาตรวจสอบสิทธิ์บอทและตั้งค่ากาชาอีกครั้ง',components:[]});return;}
      await interaction.editReply({content:`บันทึก ${plan.roles.length} ยศใน Tier **${pending.tier}** แล้ว`,components:[],allowedMentions:{parse:[]}});
@@ -435,11 +435,12 @@ client.on(Events.InteractionCreate,async interaction=>{if(!interaction.isChatInp
  }
  if(['ตั้งค่าทียร์','ลบทียร์','ลบยศกาชา','ตั้งราคากาชา','ตั้งการันตีกาชา'].includes(name)){
   await gachaAdminLocks.run(g.id,async()=>{
-  const roleId=name==='ลบยศกาชา'?i.options.getRole('ยศ',true).id:'';
+  const roleId=name==='ลบยศกาชา'?i.options.getRole('ยศ',true).id:'';const allowPermissions=name==='ตั้งค่าทียร์'?i.options.getBoolean('อนุญาตสิทธิ์'):null;if(allowPermissions===true&&!actor.permissions.has(PermissionFlagsBits.Administrator))throw new Error('ต้องมีสิทธิ์ Administrator เพื่ออนุญาตทุกสิทธิ์');
   const tierName=name==='ตั้งค่าทียร์'||name==='ลบทียร์'?i.options.getString('ชื่อ',true).trim():name==='ตั้งการันตีกาชา'?i.options.getString('เทียร์',true).trim():'';
+  if(name==='ตั้งค่าทียร์'&&allowPermissions===false){const settings=await gachaStore.settings(g.id);const tier=settings.tiers.find(t=>t.id===tierName);if(tier){for(const id of tier.roles){const role=await g.roles.fetch(id,{force:true});if(!role||hasUnsafeRolePermissions(role.permissions.bitfield,'none')||await hasRoleGrants(g,id,'none'))throw new Error(`ยศ ${role?.name??id} ยังมีสิทธิ์นอกเหนือจากดูห้อง กรุณาลบสิทธิ์หรือยศออกจาก Tier ก่อนปิดตัวเลือก`);}}}
   const updated=await gachaStore.updateSettings(g.id,c=>{
    if(tierName.length>40||/[\r\n@]/.test(tierName))throw new Error('ชื่อ Tier ไม่ถูกต้อง');
-   if(name==='ตั้งค่าทียร์'){if(!tierName)throw new Error('กรุณากรอกชื่อ Tier');const percent=i.options.getNumber('โอกาส',true);const weight=Math.round(percent*100);if(Math.abs(percent*100-weight)>1e-7)throw new Error('เรทมีทศนิยมได้ไม่เกิน 2 ตำแหน่ง');const rank=i.options.getInteger('ลำดับ',true);if(c.tiers.some(t=>t.id!==tierName&&t.rank===rank))throw new Error('ลำดับ Tier ต้องไม่ซ้ำกัน');const existing=c.tiers.find(t=>t.id===tierName);if(!existing&&c.tiers.length>=20)throw new Error('สร้างได้สูงสุด 20 Tier');if(existing){existing.weight=weight;existing.rank=rank;}else c.tiers.push({id:tierName,weight,rank,roles:[]});}
+   if(name==='ตั้งค่าทียร์'){if(!tierName)throw new Error('กรุณากรอกชื่อ Tier');const percent=i.options.getNumber('โอกาส',true);const weight=Math.round(percent*100);if(Math.abs(percent*100-weight)>1e-7)throw new Error('เรทมีทศนิยมได้ไม่เกิน 2 ตำแหน่ง');const rank=i.options.getInteger('ลำดับ',true);if(c.tiers.some(t=>t.id!==tierName&&t.rank===rank))throw new Error('ลำดับ Tier ต้องไม่ซ้ำกัน');const existing=c.tiers.find(t=>t.id===tierName);if(!existing&&c.tiers.length>=20)throw new Error('สร้างได้สูงสุด 20 Tier');if(existing){existing.weight=weight;existing.rank=rank;if(allowPermissions!==null)existing.allowPermissions=allowPermissions;}else c.tiers.push({id:tierName,weight,rank,roles:[],allowPermissions:allowPermissions??false});}
    if(name==='ลบทียร์'){if(!c.tiers.some(t=>t.id===tierName))throw new Error('ไม่พบ Tier');if(c.guaranteeTier===tierName)throw new Error('กรุณาตั้ง Tier การันตีอื่นก่อนลบ');c.tiers=c.tiers.filter(t=>t.id!==tierName);}
    if(name==='ลบยศกาชา'){if(!c.tiers.some(t=>t.roles.includes(roleId)))throw new Error('ไม่พบยศในตู้');for(const tier of c.tiers)tier.roles=tier.roles.filter(id=>id!==roleId);}
    if(name==='ตั้งราคากาชา')c.price=i.options.getInteger('ราคา',true);
@@ -448,7 +449,7 @@ client.on(Events.InteractionCreate,async interaction=>{if(!interaction.isChatInp
    if(c.tiers.reduce((total,tier)=>total+tier.roles.length,0)>100)throw new Error('ตู้กาชารองรับสูงสุด 100 ยศ');
    return c;
   });
-  await refreshGachaList(g,updated);await refreshGachaPanel(g,updated);await i.editReply('บันทึกการตั้งค่ากาชาแล้ว');});return;
+  await refreshGachaList(g,updated);await refreshGachaPanel(g,updated);await i.editReply(allowPermissions===true?'บันทึกแล้ว: Tier นี้อนุญาตยศที่มีทุกสิทธิ์ รวมถึง Administrator':'บันทึกการตั้งค่ากาชาแล้ว');});return;
  }
  if(name==='อีเว้น'||name==='จบอีเว้น'){
   if(name==='จบอีเว้น'){try{await voiceTracker.stopEvent(g.id);}catch(error){try{await i.editReply('ไม่สามารถยืนยันการจบอีเวนต์ได้ บอทจะหยุดเพื่อรักษาข้อมูล');}finally{voiceFatal(error);}}void deliverEventNotices();await i.editReply('จบอีเวนต์แล้ว อัตราแต้มกลับสู่ปกติ');return;}

@@ -35,3 +35,5 @@ test('staff role configuration supports adding and removing roles',()=>{
 
 test('voice invite setup chooses panel channel, announcement channel and role',()=>{const command=commands.find(c=>c.name==='ตั้งค่าชวนลงห้อง')!.toJSON();assert.deepEqual(command.options?.map(o=>o.name),['ห้องปุ่ม','ห้องชวน','ยศแจ้งเตือน']);});
 test('staff application setup selects panel, category, staff role and optional archive',()=>{const command=commands.find(c=>c.name==='ตั้งค่ารับสมัครทีมงาน')!.toJSON();assert.deepEqual(command.options?.map(o=>o.name),['ห้องปุ่ม','หมวดสมัคร','ยศทีมงาน','หมวดเก็บ','ห้องประกาศผล']);});
+
+test('tier setup exposes an optional role-permission switch',()=>{const c=commands.find(c=>c.name==='ตั้งค่าทียร์')!.toJSON();const option=c.options?.find(o=>o.name==='อนุญาตสิทธิ์');assert.ok(option);assert.equal(option.type,5);assert.notEqual(option.required,true);});
