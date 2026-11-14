@@ -16,6 +16,7 @@ import { roleResolutionMode } from './operation-resolution.js';
 import {createGuildRegistrar, registerGuildCommands} from './auto-register.js';
 import {commands} from './commands.js';
 import {messagePanel,messageModal,publicMessage,deliverMessage,validateMessageRecipient} from './message-board.js';
+import {MessageReplies,replyButton,replyModal,privateReply} from './message-reply.js';
 import {punishmentDurationSuffix,parseDuration} from './duration.js';
 import {eventStartEmbed,eventEndEmbed} from './event-ui.js';
 import {startBackupScheduler} from './backup-scheduler.js';
@@ -34,7 +35,7 @@ import {LotteryStore,LotteryExpectedError} from './lottery-store.js';
 import {lotteryImage,lotteryReceipt,lotteryWallet,lotteryResult,lotteryPanel,lotteryBuyModal,isCurrentLotteryPanel} from './lottery-ui.js';
 import {parseHourlyRate} from './voice-points-store.js';
 import {performance} from 'node:perf_hooks';
-import {randomInt} from 'node:crypto';
+import {randomInt,randomUUID} from 'node:crypto';
 const token=process.env.DISCORD_TOKEN;if(!token) throw new Error('Set DISCORD_TOKEN');
 const databaseUrl=process.env.DATABASE_URL;if(!databaseUrl)throw new Error('Set DATABASE_URL');
 console.log('Connecting to database');
@@ -53,6 +54,7 @@ const voiceTracker=new VoiceTracker(voiceConnection.store);
 const gachaExchange=new GachaExchange(voiceConnection.transaction);
 const pointGrant=new PointGrant(voiceConnection.transaction);
 const gachaStore=new GachaStore(voiceConnection.transaction);
+const messageReplies=new MessageReplies(voiceConnection.transaction);
 const lotteryStore=new LotteryStore(voiceConnection.transaction);
 const activeLotteryAnnouncements=new Set<string>();
 const activeGacha=new Set<string>();
@@ -195,6 +197,19 @@ client.on(Events.InteractionCreate,async interaction=>{
    await interaction.editReply({embeds:[gachaExchangeSuccess(amount,account.points,account.tokens,gachaEmojis(interaction.guild,interaction.appPermissions?.has(PermissionFlagsBits.UseExternalEmojis)??false))],allowedMentions:{parse:[]}});
   }catch(error){console.error('Gacha exchange failed:',error);await interaction.editReply(exchangeAttempted?'ผลการแลกยังยืนยันไม่ได้ กรุณาตรวจสอบยอดก่อนทำซ้ำ':`ไม่สามารถแลกได้: ${error instanceof Error?error.message:'กรุณาลองใหม่ภายหลัง'}`);}return;
  }
+ if(interaction.isButton() && interaction.customId.startsWith('message-reply:')){
+  try{const id=interaction.customId.slice('message-reply:'.length);if(!/^[a-f0-9-]{36}$/.test(id))throw new Error('ปุ่มตอบกลับไม่ถูกต้อง');const letter=await messageReplies.lookup(id,interaction.guild.id,interaction.channelId,interaction.message.id,interaction.user.id);if(!letter)throw new Error('เฉพาะผู้รับที่ระบุเท่านั้นที่ตอบได้ หรือจดหมายหมดอายุแล้ว');await interaction.showModal(replyModal(id));}catch(error){if(!interaction.replied&&!interaction.deferred)await interaction.reply({content:`ตอบกลับไม่ได้: ${error instanceof Error?error.message:'กรุณาลองใหม่'}`,ephemeral:true});}return;
+ }
+ if(interaction.isModalSubmit() && interaction.customId.startsWith('message-reply-submit:')){
+  await interaction.deferReply({ephemeral:true});let sent=false;
+  try{const id=interaction.customId.slice('message-reply-submit:'.length);if(!/^[a-f0-9-]{36}$/.test(id)||!interaction.message||!interaction.channelId)throw new Error('แบบฟอร์มหมดอายุ กรุณากดปุ่มตอบกลับอีกครั้ง');const letter=await messageReplies.lookup(id,interaction.guild.id,interaction.channelId,interaction.message.id,interaction.user.id);if(!letter)throw new Error('เฉพาะผู้รับที่ระบุเท่านั้นที่ตอบได้ หรือจดหมายหมดอายุแล้ว');const message=interaction.fields.getTextInputValue('message').trim();const alias=interaction.fields.getTextInputValue('alias').trim();if(!message)throw new Error('กรุณากรอกข้อความ');const logChannel=await interaction.guild.channels.fetch(letter.log);if(!logChannel||logChannel.type!==ChannelType.GuildText||logChannel.permissionsFor(interaction.guild.roles.everyone)?.has(PermissionFlagsBits.ViewChannel)!==false)throw new Error('ห้อง Log ทีมงานไม่พร้อมใช้งาน');
+   if(!await messageReplies.claimReply(interaction.id,interaction.guild.id,interaction.channelId,letter.log,interaction.user.id,letter.sender,Date.now()))throw new Error('รายการนี้ได้รับการประมวลผลแล้ว');
+   const original=`https://discord.com/channels/${interaction.guild.id}/${interaction.channelId}/${interaction.message.id}`;const details=`ผู้ตอบ: <@${interaction.user.id}> (${interaction.user.username} | ${interaction.user.id})\nผู้รับคำตอบ: <@${letter.sender}> (${letter.sender})\nจดหมายต้นทาง: ${original}\nรหัสตอบกลับ: ${interaction.id}`;
+   const logMessage=await logChannel.send({content:`${details}\nสถานะ: กำลังส่ง`,embeds:[privateReply(message,alias)],allowedMentions:{parse:[]}});
+   try{const target=await client.users.fetch(letter.sender);await target.send({content:`💌 มีจดหมายตอบกลับถึงคุณ\nจดหมายต้นทาง: ${original}`,embeds:[privateReply(message,alias)],allowedMentions:{parse:[]}});sent=true;}catch(error){console.error('Private letter reply delivery failed:',error);await logMessage.edit({content:`${details}\nสถานะ: ส่ง DM ไม่สำเร็จหรือยืนยันผลไม่ได้`,allowedMentions:{parse:[]}}).catch(()=>{});throw new Error('ยังส่ง DM ไม่สำเร็จหรือยืนยันผลไม่ได้ กรุณาติดต่อทีมงานเพื่อตรวจสอบก่อนส่งซ้ำ');}
+   await logMessage.edit({content:`${details}\nสถานะ: ส่ง DM แล้ว`,allowedMentions:{parse:[]}}).catch(error=>console.error('Reply log update failed:',error));await interaction.editReply('ส่งจดหมายตอบกลับแบบส่วนตัวแล้ว 💌');
+  }catch(error){console.error('Private reply failed:',error);await interaction.editReply(sent?'ส่ง DM แล้ว แต่ตอบกลับสถานะไม่สำเร็จ โปรดอย่าส่งซ้ำ':`ตอบกลับไม่ได้: ${error instanceof Error?error.message:'กรุณาลองใหม่'}`);}return;
+ }
  if(interaction.isButton() && interaction.customId.startsWith('message-open:')){
   const [,destination,logChannel]=interaction.customId.split(':');
   if(!/^\d{17,20}$/.test(destination??'')||!/^\d{17,20}$/.test(logChannel??'')){await interaction.reply({content:'แผงฝากบอกไม่ถูกต้อง',ephemeral:true});return;}
@@ -216,9 +231,9 @@ client.on(Events.InteractionCreate,async interaction=>{
    let logMessage:Awaited<ReturnType<typeof logChannel.send>>|undefined;let published=false;
    try{
     await deliverMessage(async()=>{logMessage=await logChannel.send({content:`${senderDetails}\nรหัส: ${interaction.id}`,embeds:publicMessage(message,alias,interaction.id).embeds,allowedMentions:{parse:[]}});},
-     async()=>{const sent=await destination.send(publicMessage(message,alias,interaction.id,recipient?.id,recipient?.displayAvatarURL()));published=true;return sent.url;},
+     async()=>{const id=recipient?randomUUID():null;if(id&&recipient)await messageReplies.create(id,interaction.guild.id,destination.id,logChannel.id,interaction.user.id,recipient.id,Date.now());const sent=await destination.send(publicMessage(message,alias,interaction.id,recipient?.id,recipient?.displayAvatarURL()));published=true;if(id){await messageReplies.bind(id,interaction.guild.id,sent.id);await sent.edit({components:[replyButton(id)]});}return sent.url;},
      async url=>{await logMessage!.edit({content:`${senderDetails}\nรหัส: ${interaction.id}\nข้อความ: ${url}`,allowedMentions:{parse:[]}});});
-   }catch{throw new Error(published?'ส่งข้อความแล้ว แต่ปรับปรุง Log ไม่สำเร็จ โปรดติดต่อทีมงาน':'ส่งไม่สำเร็จ หรือผลการส่งไม่แน่นอน โปรดตรวจสอบก่อนส่งซ้ำ');}
+   }catch{throw new Error(published?'ส่งข้อความแล้ว แต่อาจตั้งปุ่มตอบกลับหรือปรับปรุง Log ไม่สำเร็จ โปรดติดต่อทีมงาน':'ส่งไม่สำเร็จ หรือผลการส่งไม่แน่นอน โปรดตรวจสอบก่อนส่งซ้ำ');}
    await interaction.editReply('ส่งข้อความฝากบอกแล้ว');
   }catch(error){await interaction.editReply(`เกิดข้อผิดพลาด: ${error instanceof Error?error.message:'ไม่ทราบสาเหตุ'}`);}
   return;

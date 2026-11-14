@@ -18,6 +18,8 @@ ALTER TABLE voice_rates ADD COLUMN IF NOT EXISTS event_media_multiplier INTEGER 
 ALTER TABLE voice_rates ADD COLUMN IF NOT EXISTS event_channel TEXT;
 ALTER TABLE voice_rates ADD COLUMN IF NOT EXISTS event_notice TEXT NOT NULL DEFAULT 'none';
 CREATE TABLE IF NOT EXISTS voice_accounts(guild_id TEXT NOT NULL,user_id TEXT NOT NULL,point_units BIGINT NOT NULL DEFAULT 0 CHECK(point_units>=0),time_ms BIGINT NOT NULL DEFAULT 0 CHECK(time_ms>=0),tokens BIGINT NOT NULL DEFAULT 0 CHECK(tokens>=0),session_id TEXT NOT NULL,credit_seq BIGINT NOT NULL DEFAULT 0 CHECK(credit_seq>=0),PRIMARY KEY(guild_id,user_id));
+CREATE TABLE IF NOT EXISTS message_letters(id TEXT PRIMARY KEY,guild_id TEXT NOT NULL,channel_id TEXT NOT NULL,log_channel_id TEXT NOT NULL,sender_id TEXT NOT NULL,recipient_id TEXT NOT NULL,message_id TEXT,created_at BIGINT NOT NULL,UNIQUE(guild_id,message_id));
+ALTER TABLE message_letters ENABLE ROW LEVEL SECURITY;
 CREATE TABLE IF NOT EXISTS point_grants(id TEXT PRIMARY KEY,guild_id TEXT NOT NULL,user_id TEXT NOT NULL,actor_id TEXT NOT NULL,amount_milli INTEGER NOT NULL CHECK(amount_milli>0),created_at BIGINT NOT NULL);
 ALTER TABLE point_grants ENABLE ROW LEVEL SECURITY;
 CREATE TABLE IF NOT EXISTS bot_admin_roles(guild_id TEXT NOT NULL,role_id TEXT NOT NULL,PRIMARY KEY(guild_id,role_id));
