@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {commands} from '../src/commands.js';
 test('event announcement channel is configured separately',()=>{
  assert.deepEqual(commands.find(c=>c.name==='ตั้งห้องประกาศอีเว้น')?.toJSON().options?.map(o=>o.name),['ห้อง']);
- assert.deepEqual(commands.find(c=>c.name==='อีเว้น')?.toJSON().options?.map(o=>o.name),['ตัวคูณ','คูณกล้อง','ระยะเวลา']);
+ assert.deepEqual(commands.find(c=>c.name==='อีเว้น')?.toJSON().options?.map(o=>o.name),['ตัวคูณ','คูณกล้อง','ระยะเวลา','ยศแจ้งเตือน']);
 });
 test('retired slash commands are absent and summons channel can be configured',()=>{
  for(const name of ['ซื้อลอตเตอรี่','เตะ','แบน'])assert.equal(commands.some(c=>c.name===name),false);

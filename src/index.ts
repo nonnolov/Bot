@@ -21,7 +21,7 @@ import {VoiceInvite,invitePanel,inviteModal,inviteMessage} from './voice-invite.
 import {StaffApplicationStore,applicationTopic,parseApplicationTopic,privateApplicationOverwrites,canCloseApplication,isOpenApplication} from './staff-application.js';
 import {applicationPanel,applicationPositionPicker,applicationModal,applicationEmbed,applicationCloseButton,applicationResult,applicationPositions,type ApplicationPosition} from './staff-application-ui.js';
 import {punishmentDurationSuffix,parseDuration} from './duration.js';
-import {eventStartEmbed,eventEndEmbed} from './event-ui.js';
+import {eventStartMessage,eventEndEmbed} from './event-ui.js';
 import {startBackupScheduler} from './backup-scheduler.js';
 import {connectVoiceDatabase} from './voice-database.js';
 import {VoiceTracker,VoiceEventError} from './voice-tracker.js';
@@ -455,8 +455,9 @@ client.on(Events.InteractionCreate,async interaction=>{if(!interaction.isChatInp
   const multiplier=i.options.getNumber('ตัวคูณ',true),mediaMultiplier=i.options.getNumber('คูณกล้อง',true),minutes=parseDuration(i.options.getString('ระยะเวลา',true));if(minutes===null||minutes>43200)throw new Error('ระยะเวลาต้องอยู่ระหว่าง 1 นาทีถึง 30 วัน');
   if([multiplier,mediaMultiplier].some(x=>!Number.isFinite(x)||x<1||x>10||Math.abs(x*100-Math.round(x*100))>1e-7))throw new Error('ตัวคูณต้องอยู่ระหว่าง 1–10 และมีทศนิยมไม่เกิน 2 ตำแหน่ง');
   const eventChannelId=await db.eventChannel(g.id);if(!eventChannelId)throw new Error('ยังไม่ได้ตั้งห้องประกาศ กรุณาใช้ /ตั้งห้องประกาศอีเว้น');const channel=await textChannel(g,eventChannelId);const bot=await g.members.fetchMe();if(!channel.permissionsFor(bot).has([PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.EmbedLinks]))throw new Error('บอทต้องเห็นห้องและมีสิทธิ์ส่งข้อความและ Embed');
+  const selectedRole=i.options.getRole('ยศแจ้งเตือน');let roleId:string|undefined;if(selectedRole){const role=await g.roles.fetch(selectedRole.id,{force:true});if(!role||role.id===g.id)throw new Error('กรุณาเลือกยศแจ้งเตือนที่ไม่ใช่ @everyone');if(!role.mentionable&&!channel.permissionsFor(bot).has(PermissionFlagsBits.MentionEveryone))throw new Error('เปิดให้แท็กยศนี้ได้ หรือให้บอทมีสิทธิ์ Mention Everyone ในห้องประกาศ');roleId=role.id;}
   let result:Awaited<ReturnType<typeof voiceTracker.startEvent>>;try{result=await voiceTracker.startEvent(g.id,multiplier,minutes*60000,undefined,mediaMultiplier,channel.id);}catch(error){if(error instanceof VoiceEventError){await i.editReply(error.message);return;}try{await i.editReply('ไม่สามารถยืนยันการตั้งค่าอีเวนต์ได้ บอทจะหยุดเพื่อรักษาข้อมูล');}finally{voiceFatal(error);}}
-  try{await channel.send({embeds:[eventStartEmbed({...result,multiplier,media:mediaMultiplier,minutes})],allowedMentions:{parse:[]}});await i.editReply(`เปิดอีเวนต์แล้ว ประกาศที่ <#${channel.id}>`);}catch(error){console.error('Event start announcement failed:',error);await i.editReply('เปิดอีเวนต์แล้ว แต่ส่งประกาศไม่สำเร็จ กรุณาตรวจสอบห้องประกาศ');}return;
+  try{await channel.send(eventStartMessage({...result,multiplier,media:mediaMultiplier,minutes},roleId));await i.editReply(`เปิดอีเวนต์แล้ว ประกาศที่ <#${channel.id}>`);}catch(error){console.error('Event start announcement failed:',error);await i.editReply('เปิดอีเวนต์แล้ว แต่ส่งประกาศไม่สำเร็จ กรุณาตรวจสอบห้องประกาศ');}return;
  }
  if(name==='ตั้งค่าอัตราแต้ม'){
   await gachaAdminLocks.run(g.id,async()=>{
