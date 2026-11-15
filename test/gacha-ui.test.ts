@@ -14,7 +14,7 @@ test('role list displays configured tiers in rarity order with the banner and gu
 });
 test('role list displays each role on its own line',()=>{
  const result=gachaList({price:5,limit:5,minimumRank:4,tiers:[{id:'Common',weight:4400,rank:1,roles:['123','456','789']}]}).toJSON();
- assert.equal(result.fields![0].value,'🌱 ยศเริ่มต้นสำหรับชาวหมู่บ้าน\n<@&123>\n<@&456>\n<@&789>');
+ assert.equal(result.fields![0].value,' 🌱ยศเริ่มต้นสำหรับชาวหมู่บ้าน\n\n<@&123>\n<@&456>\n<@&789>\n');
 });
 test('balance and exchange modal show the agreed fields and request a whole amount',()=>{
  const e=gachaBalance({user:'123',avatar:'https://cdn.discordapp.com/embed/avatars/0.png',points:30600000000n,coins:10n,price:5,remaining:4}).toJSON();
