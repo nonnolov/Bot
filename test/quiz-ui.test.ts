@@ -5,3 +5,4 @@ test('leaderboard attaches chosen banner and limits entries to ten',()=>{const d
 
 test('configured point reward uses approved points emoji',()=>{assert.equal(quizRewardLabels({'1':{points:30}},'<:uang:1223563908409720884>')[1],'30 แต้มปันสุข <:uang:1223563908409720884>');});
 test('paused quiz panel disables play while keeping its image',()=>{const panel=quizPanel(false);assert.match(panel.embeds[0].data.title!,/ปิดชั่วคราว/);assert.equal(panel.components[0].toJSON().components[0].disabled,true);assert.equal(panel.embeds[0].data.image?.url,'attachment://quiz-game.png');assert.equal(quizPanel().components[0].toJSON().components[0].disabled,false);});
+test('scheduled closure is shown while play remains available until cutoff',()=>{const panel=quizPanel(true,1794747600000);assert.match(JSON.stringify(panel),/1794747600/);assert.equal(panel.components[0].toJSON().components[0].disabled,false);assert.match(JSON.stringify(quizPanel(false,1794747600000)),/ปิดระบบ/);});
