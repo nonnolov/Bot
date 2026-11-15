@@ -39,3 +39,4 @@ test('Eclipse describes its special benefits without changing other tiers',()=>{
  const eclipse=e.fields!.find(f=>f.name.includes('ECLIPSE'))!;assert.match(eclipse.value,/ปิดไมค์สมาชิก/);assert.match(eclipse.value,/ไม่ติดเวลารอ/);assert.match(eclipse.value,/<@&123>/);
  assert.match(e.fields!.find(f=>f.name.includes('OTHER'))!.value,/รางวัลจากตู้กาชาปันสุข/);
 });
+test('role list distinguishes exact guarantee tier selections from legacy minimum tiers',()=>{const e=gachaList({price:1,limit:5,minimumRank:1,guaranteeTier:'Rare',guaranteeTiers:['Rare','Epic'],tiers:[{id:'Rare',weight:6000,rank:1,roles:['a']},{id:'Epic',weight:4000,rank:2,roles:['b']}]}).toJSON();const text=e.fields!.at(-1)!.value;assert.match(text,/การันตีเฉพาะ Rare \/ Epic ภายใน 5 ครั้ง/);assert.doesNotMatch(text,/ขึ้นไป/);});
