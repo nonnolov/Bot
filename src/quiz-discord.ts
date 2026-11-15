@@ -29,8 +29,12 @@ export function createQuizIntegration(client:Client,store:QuizStore,options:{che
  async function refreshGuild(guild:Guild){await locks.run(guild.id,async()=>{const settings=await store.settings(guild.id);if(!settings)return;await updatePanel(guild,settings,'game');await updatePanel(guild,settings,'leaderboard');});}
  async function refreshAll(){if(refreshing)return;refreshing=true;try{for(const id of await store.guilds())try{await refreshGuild(await client.guilds.fetch(id));}catch(error){console.error(`Quiz panel refresh failed for ${id}:`,error);}}finally{refreshing=false;}}
  async function validateRole(guild:Guild,actor:GuildMember,id:string){const role=await guild.roles.fetch(id);const me=await guild.members.fetchMe({force:true});if(!role||role.id===guild.id||role.managed)throw new Error('ยศรางวัลไม่ถูกต้องหรือจัดการโดยแอปอื่น');if(!me.permissions.has(PermissionFlagsBits.ManageRoles)||me.roles.highest.comparePositionTo(role)<=0)throw new Error('บอทต้องมีสิทธิ์จัดการยศและอยู่สูงกว่ายศรางวัล');if(actor.id!==guild.ownerId&&actor.roles.highest.comparePositionTo(role)<=0)throw new Error('ยศรางวัลต้องอยู่ต่ำกว่ายศผู้ตั้งค่า');let unsafe=quizUnsafePermissions(role.permissions.bitfield);for(const ch of (await guild.channels.fetch()).values())if(ch&&'permissionOverwrites' in ch){const overwrite=ch.permissionOverwrites.cache.get(id);if(overwrite&&quizUnsafePermissions(overwrite.allow.bitfield))unsafe=true;}if(unsafe)throw new Error('ไม่สามารถตั้งยศรางวัลที่ให้สิทธิ์จัดการเซิร์ฟเวอร์ สมาชิก หรือยศ');if(!actor.permissions.has(PermissionFlagsBits.Administrator))throw new Error('ต้องมีสิทธิ์ Administrator เพื่อตั้งยศรางวัล');}
- async function configure(i:ChatInputCommandInteraction<'cached'>){const actor=await i.guild.members.fetch({user:i.user.id,force:true});await options.checkBotAdmin(actor);
-  await locks.run(i.guild.id,async()=>{
+ async function configure(i:ChatInputCommandInteraction<'cached'>){
+  const diagnostic=i.commandName==='ตั้งค่าควิซ';const started=Date.now();let phase='member';
+  const stage=(next:string)=>{phase=next;if(diagnostic)console.info(`[Quiz setup ${i.id}] ${phase} (${Date.now()-started}ms)`);};
+  const watchdog=diagnostic?setInterval(()=>console.warn(`[Quiz setup ${i.id}] still waiting: ${phase} (${Date.now()-started}ms)`),15000):undefined;watchdog?.unref();
+  try{stage('member');const actor=await i.guild.members.fetch({user:i.user.id,force:true});stage('authorization');await options.checkBotAdmin(actor);stage('guild lock');
+  await locks.run(i.guild.id,async()=>{stage('lock acquired');
    if(['รายการควิซค้าง','จัดการยศควิซค้าง','จัดการประกาศควิซค้าง'].includes(i.commandName)){
     if(!actor.permissions.has(PermissionFlagsBits.Administrator))throw new Error('ต้องมีสิทธิ์ Administrator');
     if(i.commandName==='รายการควิซค้าง'){const operations=await store.roleOperations(i.guild.id),rounds=(await store.settlements()).filter(r=>r.guild===i.guild.id&&(r.announcement==='review'||r.announcement==='sending'));const lines=[...operations.map(op=>`ยศ: ${op.id} | ${op.kind} | สมาชิก ${op.user} | ยศ ${op.role} | ${op.state}`),...rounds.map(r=>`ประกาศ: ${r.week} | ห้อง ${r.channel} | ${r.announcement}`)];const page=i.options.getInteger('หน้า')??1;await i.editReply({content:`หน้า ${page}/${Math.max(1,Math.ceil(lines.length/5))}\n${lines.slice((page-1)*5,page*5).join('\n')||'ไม่มีรายการค้าง'}`,allowedMentions:noMentions});return;}
@@ -39,8 +43,8 @@ export function createQuizIntegration(client:Client,store:QuizStore,options:{che
    }
    if(i.commandName==='ตั้งค่าควิซ'){
     const game=i.options.getChannel('ห้องตู้',true).id,board=i.options.getChannel('ห้องอันดับ',true).id,result=i.options.getChannel('ห้องผล',true).id;
-    await channel(i.guild,game);await channel(i.guild,board);await channel(i.guild,result);
-    const old=await store.settings(i.guild.id);
+    stage('game channel');await channel(i.guild,game);stage('leaderboard channel');await channel(i.guild,board);stage('result channel');await channel(i.guild,result);
+    stage('read settings');const old=await store.settings(i.guild.id);
     let retiredPending=false;
     // A real administrator can retire an uncertain panel by moving to a new channel.
     // Unknown old messages remain untouched and their buttons fail the persisted-ID check.
@@ -48,8 +52,8 @@ export function createQuizIntegration(client:Client,store:QuizStore,options:{che
      if(pending){if(!actor.permissions.has(PermissionFlagsBits.Administrator))throw new Error('ต้องมีสิทธิ์ Administrator เพื่อย้ายห้องที่มีข้อความรอตรวจสอบ');retiredPending=true;continue;}
      if(oldMessage)try{const ch=await channel(i.guild,oldChannel);const message=await ch.messages.fetch(oldMessage);if(message.author.id!==client.user?.id)throw new Error('ข้อความเดิมไม่ใช่ของบอท');await message.delete();}catch(error){if(![10003,10008].includes((error as {code?:number}).code??0))throw error;}
     }
-    const settings=await store.configure(i.guild.id,{gameChannel:game,leaderboardChannel:board,resultChannel:result,banner:'assets/quiz-leaderboard.png',...(old?.gameChannel!==game?{gameMessage:null,gamePending:false}:{}),...(old?.leaderboardChannel!==board?{leaderboardMessage:null,leaderboardPending:false}:{})});
-    await updatePanel(i.guild,settings,'game');await updatePanel(i.guild,settings,'leaderboard');await i.editReply('ตั้งค่าควิซและอัปเดตตู้เกมกับตารางคะแนนแล้ว'+(retiredPending?'\nข้อความในห้องเดิมที่รอตรวจสอบถูกเลิกใช้งานแล้ว กรุณาตรวจสอบและลบข้อความเก่าด้วยตนเอง':''));return;
+    stage('save settings');const settings=await store.configure(i.guild.id,{gameChannel:game,leaderboardChannel:board,resultChannel:result,banner:'assets/quiz-leaderboard.png',...(old?.gameChannel!==game?{gameMessage:null,gamePending:false}:{}),...(old?.leaderboardChannel!==board?{leaderboardMessage:null,leaderboardPending:false}:{})});
+    stage('game panel');await updatePanel(i.guild,settings,'game');stage('leaderboard panel');await updatePanel(i.guild,settings,'leaderboard');stage('reply');await i.editReply('ตั้งค่าควิซและอัปเดตตู้เกมกับตารางคะแนนแล้ว'+(retiredPending?'\nข้อความในห้องเดิมที่รอตรวจสอบถูกเลิกใช้งานแล้ว กรุณาตรวจสอบและลบข้อความเก่าด้วยตนเอง':''));return;
    }
    if(i.commandName==='รางวัลควิซ'){
     const settings=await store.settings(i.guild.id);if(!settings)throw new Error('กรุณาใช้ /ตั้งค่าควิซ ก่อน');const rank=i.options.getInteger('อันดับ',true),rewards={...settings.rewards};
@@ -61,7 +65,7 @@ export function createQuizIntegration(client:Client,store:QuizStore,options:{che
    if(!id)throw new Error('กรุณาระบุรหัสคำถาม');const exists=questions.some(q=>q.id===id);if(sub==='ลบ'){if(!exists)throw new Error('ไม่พบรหัสคำถาม');await store.deleteQuestion(i.guild.id,id);await i.editReply('ลบคำถามแล้ว');return;}
    if(sub==='เพิ่ม'&&exists)throw new Error('รหัสนี้มีอยู่แล้ว กรุณาใช้แก้ไข');if(sub==='แก้ไข'&&!exists)throw new Error('ไม่พบรหัสคำถาม');
    const entry:QuizBankEntry={id,category:i.options.getString('หมวด',true).trim(),text:i.options.getString('คำถาม',true).trim(),answers:['a','b','c','d'].map(v=>i.options.getString(v,true).trim()) as [string,string,string,string],correct:'abcd'.indexOf(i.options.getString('เฉลย',true)) as 0|1|2|3};loadQuizBank(JSON.stringify([entry]));await store.putQuestion(i.guild.id,entry);await i.editReply('บันทึกคำถามแล้ว คำถามที่กำลังเล่นยังใช้ข้อมูลเดิม');
-  });
+  });stage('complete');}finally{if(watchdog)clearInterval(watchdog);}
  }
  async function handle(interaction:Interaction):Promise<boolean>{
   if(!interaction.inCachedGuild())return false;
