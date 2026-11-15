@@ -1,6 +1,42 @@
-import { SlashCommandBuilder, PermissionFlagsBits, ChannelType } from 'discord.js';
+import { SlashCommandBuilder, SlashCommandSubcommandBuilder, PermissionFlagsBits, ChannelType } from 'discord.js';
 const base=(name:string,description:string,permission:bigint|null)=>new SlashCommandBuilder().setName(name).setDescription(description).setDefaultMemberPermissions(permission).setDMPermission(false);
+
+function quizQuestionOptions(x:SlashCommandSubcommandBuilder){
+ x.addStringOption(o=>o.setName('รหัส').setDescription('รหัสคำถาม ไม่ซ้ำกัน').setRequired(true).setMaxLength(64))
+  .addStringOption(o=>o.setName('หมวด').setDescription('หมวดคำถาม').setRequired(true).setMaxLength(60))
+  .addStringOption(o=>o.setName('คำถาม').setDescription('ข้อความคำถาม').setRequired(true).setMaxLength(500));
+ for(const letter of ['a','b','c','d'])x.addStringOption(o=>o.setName(letter).setDescription(`คำตอบ ${letter.toUpperCase()}`).setRequired(true).setMaxLength(150));
+ return x.addStringOption(o=>o.setName('เฉลย').setDescription('คำตอบที่ถูกต้อง').setRequired(true).addChoices(...['a','b','c','d'].map(value=>({name:value.toUpperCase(),value}))));
+}
 export const commands=[
+ base('รายการควิซค้าง','ดูยศและประกาศควิซที่ต้องตรวจสอบ',PermissionFlagsBits.Administrator).addIntegerOption(x=>x.setName('หน้า').setDescription('หน้าละ 5 รายการ').setMinValue(1)),
+ base('จัดการยศควิซค้าง','จัดการหลังตรวจสอบยศใน Discord แล้ว',PermissionFlagsBits.Administrator)
+  .addStringOption(x=>x.setName('รหัส').setDescription('รหัสจากรายการค้าง').setRequired(true))
+  .addStringOption(x=>x.setName('ผล').setDescription('ยืนยันผลหลังตรวจสอบ').setRequired(true).addChoices({name:'ทำสำเร็จแล้ว',value:'done'},{name:'ยังไม่สำเร็จ ลองใหม่',value:'retry'})),
+ base('จัดการประกาศควิซค้าง','จัดการหลังตรวจสอบห้องประกาศแล้ว',PermissionFlagsBits.Administrator)
+  .addStringOption(x=>x.setName('รอบ').setDescription('เลขรอบจากรายการค้าง').setRequired(true))
+  .addStringOption(x=>x.setName('ผล').setDescription('ยืนยันผลหลังตรวจสอบ').setRequired(true).addChoices({name:'ประกาศแล้ว',value:'sent'},{name:'ยังไม่ประกาศ ลองใหม่',value:'retry'})),
+ base('ควิซ','เล่นเกมตอบคำถามส่วนตัว',null),
+ base('คะแนนควิซ','ดูคะแนนและอันดับส่วนตัว',null),
+ base('ตั้งค่าควิซ','ตั้งห้องตู้เกม ตารางคะแนน และประกาศผล',null)
+  .addChannelOption(x=>x.setName('ห้องตู้').setDescription('ห้องตู้เกม').addChannelTypes(ChannelType.GuildText).setRequired(true))
+  .addChannelOption(x=>x.setName('ห้องอันดับ').setDescription('ห้องตารางคะแนน').addChannelTypes(ChannelType.GuildText).setRequired(true))
+  .addChannelOption(x=>x.setName('ห้องผล').setDescription('ห้องประกาศผลรายสัปดาห์').addChannelTypes(ChannelType.GuildText).setRequired(true)),
+ base('รางวัลควิซ','ตั้งรางวัลอันดับ 1 ถึง 10',null)
+  .addSubcommand(x=>x.setName('ตั้งค่า').setDescription('แทนที่รางวัลของอันดับนี้')
+   .addIntegerOption(o=>o.setName('อันดับ').setDescription('อันดับ 1 ถึง 10').setRequired(true).setMinValue(1).setMaxValue(10))
+   .addNumberOption(o=>o.setName('แต้ม').setDescription('แต้มปันสุข ทศนิยมไม่เกิน 3 ตำแหน่ง').setMinValue(0).setMaxValue(1000000))
+   .addRoleOption(o=>o.setName('ยศถาวร').setDescription('ยศถาวร'))
+   .addRoleOption(o=>o.setName('ยศสัปดาห์').setDescription('ยศประจำสัปดาห์')))
+  .addSubcommand(x=>x.setName('ลบ').setDescription('ลบรางวัลอันดับนี้').addIntegerOption(o=>o.setName('อันดับ').setDescription('อันดับ 1 ถึง 10').setRequired(true).setMinValue(1).setMaxValue(10))),
+ base('คำถามควิซ','จัดการคลังคำถาม',null)
+  .addSubcommand(x=>x.setName('รายการ').setDescription('ดูรายการคำถามหรือรายละเอียดตามรหัส')
+   .addIntegerOption(o=>o.setName('หน้า').setDescription('หน้าละ 10 ข้อ').setMinValue(1))
+   .addStringOption(o=>o.setName('รหัส').setDescription('รหัสเพื่อดูคำถามและเฉลย')))
+  .addSubcommand(x=>quizQuestionOptions(x.setName('เพิ่ม').setDescription('เพิ่มคำถามใหม่')))
+  .addSubcommand(x=>quizQuestionOptions(x.setName('แก้ไข').setDescription('แทนที่คำถามเดิม')))
+  .addSubcommand(x=>x.setName('ลบ').setDescription('ลบคำถามตามรหัส').addStringOption(o=>o.setName('รหัส').setDescription('รหัสคำถาม').setRequired(true))),
+
  base('ลอตเตอรี่','ตรวจลอตเตอรี่และผลล่าสุด',null),
  base('สร้างตู้ลอตเตอรี่','สร้างตู้ลอตเตอรี่ในห้องที่เลือก',null).addChannelOption(x=>x.setName('ห้อง').setDescription('ห้องที่จะวางตู้ลอตเตอรี่').addChannelTypes(ChannelType.GuildText).setRequired(true)),
  base('ตั้งค่าลอตเตอรี่','ตั้งห้องประกาศ ราคา และรางวัลลอตเตอรี่',null)

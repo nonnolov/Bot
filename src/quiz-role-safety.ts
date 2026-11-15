@@ -1,0 +1,4 @@
+import {PermissionFlagsBits} from 'discord.js';
+// Reward roles may carry ordinary member permissions, but must never confer staff powers.
+const dangerous=PermissionFlagsBits.Administrator|PermissionFlagsBits.ViewAuditLog|PermissionFlagsBits.ViewGuildInsights|PermissionFlagsBits.ManageGuild|PermissionFlagsBits.ManageRoles|PermissionFlagsBits.ManageChannels|PermissionFlagsBits.ManageMessages|PermissionFlagsBits.ManageWebhooks|PermissionFlagsBits.KickMembers|PermissionFlagsBits.BanMembers|PermissionFlagsBits.ModerateMembers|PermissionFlagsBits.MentionEveryone|PermissionFlagsBits.MuteMembers|PermissionFlagsBits.DeafenMembers|PermissionFlagsBits.MoveMembers|PermissionFlagsBits.ManageThreads|PermissionFlagsBits.ManageEvents|PermissionFlagsBits.ManageGuildExpressions;
+export function quizUnsafePermissions(bits:bigint){return (bits&dangerous)!==0n;}

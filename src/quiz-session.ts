@@ -1,0 +1,5 @@
+import type {QuizQuestion} from './quiz-question.js';
+import {quizScore} from './quiz-time.js';
+export type QuizSession={user:string;question:QuizQuestion;startedAt:number;answeredAt:number|null;selected:number|null;score:number|null};
+export function makeQuizSession(user:string,question:QuizQuestion,startedAt:number):QuizSession {if(!user||!Number.isFinite(startedAt))throw new Error('Invalid quiz session');return {user,question,startedAt,answeredAt:null,selected:null,score:null};}
+export function answerQuiz(session:QuizSession,user:string,selected:number,now:number):QuizSession {if(user!==session.user)throw new Error('Not your question');if(session.answeredAt!==null)throw new Error('Question already answered');if(!Number.isInteger(selected)||selected<0||selected>3)throw new Error('Invalid answer');if(!Number.isFinite(now)||now<session.startedAt)throw new Error('Invalid answer time');return {...session,selected,answeredAt:now,score:quizScore(selected===session.question.correct,now-session.startedAt)};}

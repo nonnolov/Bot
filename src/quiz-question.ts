@@ -1,0 +1,4 @@
+export type QuizQuestion={id:string;text:string;answers:[string,string,string,string];correct:0|1|2|3};
+function index(length:number,random:()=>number):number{const n=random();if(!Number.isFinite(n)||n<0||n>=1)throw new Error('Invalid random value');return Math.floor(n*length);}
+export function chooseQuestion(questions:readonly QuizQuestion[],seen:ReadonlySet<string>,random:()=>number){if(!questions.length)throw new Error('No questions available');const unseen=questions.filter(q=>!seen.has(q.id));const reset=unseen.length===0;const pool=reset?questions:unseen;return {question:pool[index(pool.length,random)],reset};}
+export function shuffleAnswers(question:QuizQuestion,random:()=>number){const items=question.answers.map((answer,i)=>({answer,correct:i===question.correct}));for(let i=items.length-1;i>0;i--){const j=index(i+1,random);[items[i],items[j]]=[items[j],items[i]];}return {answers:items.map(item=>item.answer),correct:items.findIndex(item=>item.correct)};}
