@@ -1,3 +1,4 @@
+import {createInteractionRouter} from './interaction-routing.js';
 import {QuizStore} from './quiz-store.js';
 import {createQuizIntegration} from './quiz-discord.js';
 import {sweep as sweepQuizRewards} from './quiz-rewards.js';
@@ -5,7 +6,7 @@ import {publishPanelResult,privatePanelResult,validateResultChannels} from './ga
 import {secureGachaRandom} from './gacha-draw.js';
 import { banMatches } from './timed-ban.js';
 import { classifyAudit } from './audit.js';
-import type { Guild, GuildMember, ChatInputCommandInteraction, ModalSubmitInteraction, ButtonInteraction } from 'discord.js';
+import type { Guild, GuildMember, ChatInputCommandInteraction, ModalSubmitInteraction, ButtonInteraction, Interaction } from 'discord.js';
 import type { Punishment } from './store.js';
 import { connectDatabase } from './database.js';
 import { createHealthServer } from './health.js';
@@ -155,9 +156,8 @@ client.once(Events.ClientReady,()=>{console.log('Bot connected');void runQuiz();
 client.on(Events.GuildMemberAdd,async member=>{try{for(const p of await db.active(member.guild.id,member.id,Date.now())){await roleLocks.run(roleKey(member.guild.id,member.id,p.role_id),async()=>{const active=(await db.active(member.guild.id,member.id,Date.now())).some(current=>current.id===p.id);if(!active)return;let status='คืนยศสำเร็จ';try{await member.roles.add(p.role_id,'คืนยศโทษที่ยังมีผล');}catch(e){status='คืนยศไม่สำเร็จ: ตรวจสิทธิ์และลำดับยศ';console.error(status,e);}try{await send(member.guild,(await db.config(member.guild.id)).log_channel,'rejoin',{...values(p,member.user.username),reason:`${p.reason}\n${status}`});}catch(e){console.error('Rejoin notification failed:',e);}});}}catch(e){console.error('Rejoin handling failed:',e);}});
 const pendingBulkRoles=new Map<string,{guild:string;actor:string;tier:string;plan?:BulkPlan}>();
 const pendingForms=new Map<string,{guild:string;actor:string;target:string;roles:{id:string;name:string}[]}>();
-client.on(Events.InteractionCreate,async interaction=>{
+const handleComponentInteraction=async(interaction:Interaction):Promise<void>=>{
  if (!interaction.inCachedGuild()) return;
- if(await quiz.handle(interaction))return;
  if(interaction.isButton()&&interaction.customId==='lottery_panel_buy'){
   try{const settings=await lotteryStore.settings(interaction.guild.id);if(!settings)throw new LotteryExpectedError('ยังไม่ได้ตั้งค่าลอตเตอรี่');if(!isCurrentLotteryPanel(settings,interaction.channelId,interaction.message.id))throw new LotteryExpectedError('ตู้ลอตเตอรี่เก่า กรุณาใช้ตู้ปัจจุบัน');await interaction.showModal(lotteryBuyModal(settings.price,settings.reward));}
   catch(error){console.error('Lottery form failed:',error);if(!interaction.replied&&!interaction.deferred)await interaction.reply({content:error instanceof LotteryExpectedError?error.message:'ไม่สามารถเปิดฟอร์มได้ กรุณาลองใหม่',flags:MessageFlags.Ephemeral});}return;
@@ -382,8 +382,8 @@ client.on(Events.InteractionCreate,async interaction=>{
    const sent=await log(g,'punishment',v);await interaction.editReply(sent?'ลงโทษแล้ว':'ลงโทษแล้ว แต่ส่ง Log ไม่สำเร็จ');
   } catch(e) {console.error('Punishment failed:',e);await interaction.editReply(actionAttempted?'ผลการดำเนินการไม่แน่นอน โปรดตรวจสอบ Discord และประวัติก่อนทำซ้ำ':`เกิดข้อผิดพลาด: ${e instanceof Error?e.message:'ไม่ทราบสาเหตุ'}`);}finally{activeOperations.delete(interaction.id);}
  }
-});
-client.on(Events.InteractionCreate,async interaction=>{if(!interaction.isChatInputCommand()||!interaction.inCachedGuild())return;const i:ChatInputCommandInteraction<'cached'>=interaction;
+};
+const handleCommandInteraction=async(interaction:Interaction):Promise<void>=>{if(!interaction.isChatInputCommand()||!interaction.inCachedGuild())return;const i:ChatInputCommandInteraction<'cached'>=interaction;
  if(i.commandName==='ลอตเตอรี่'){
   await i.deferReply({flags:MessageFlags.Ephemeral});await showLotteryWallet(i);return;
  }
@@ -509,7 +509,8 @@ client.on(Events.InteractionCreate,async interaction=>{if(!interaction.isChatInp
  await checkStaff(actor);
  if(name==='ประวัติ'){if(!actor.permissions.has(PermissionFlagsBits.ModerateMembers))throw new Error('ไม่มีสิทธิ์');const id=i.options.getString('ไอดี',true);if(!/^\d{17,20}$/.test(id))throw new Error('Discord user ID ไม่ถูกต้อง');const h=await db.history(g.id,id);await i.editReply(h.length?h.map(x=>`${x.kind} | ${time(x.created_at)} | ${x.reason.slice(0,200)}${x.expires_at ? ` | หมด ${time(x.expires_at)}` : ''}`).join('\n').slice(0,1900):'ไม่พบประวัติ');return;}
  throw new Error('คำสั่งไม่รู้จัก');
- }catch(e){console.error('Command failed:',e);await i.editReply(`เกิดข้อผิดพลาด: ${e instanceof Error?e.message:'ไม่ทราบสาเหตุ'}`);}});
+ }catch(e){console.error('Command failed:',e);await i.editReply(`เกิดข้อผิดพลาด: ${e instanceof Error?e.message:'ไม่ทราบสาเหตุ'}`);}};
+client.on(Events.InteractionCreate,createInteractionRouter({quiz:quiz.handle,command:handleCommandInteraction,component:handleComponentInteraction}));
 console.log('Connecting to Discord');
 const discordWait=setTimeout(()=>{if(!client.isReady())console.warn('Still waiting for Discord to become ready');},30_000);discordWait.unref();
 await client.login(token);

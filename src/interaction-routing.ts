@@ -1,0 +1,2 @@
+/** Each gateway interaction must have one owner; EventEmitter does not await listeners. */
+export function createInteractionRouter<T extends {isChatInputCommand():boolean}>(handlers:{quiz:(interaction:T)=>Promise<boolean>;command:(interaction:T)=>Promise<void>;component:(interaction:T)=>Promise<void>}){return async(interaction:T):Promise<void>=>{if(await handlers.quiz(interaction))return;if(interaction.isChatInputCommand())await handlers.command(interaction);else await handlers.component(interaction);};}
