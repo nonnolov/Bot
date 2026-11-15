@@ -1,3 +1,4 @@
+import {quizPointEmoji} from './quiz-emoji.js';
 import {ChannelType,EmbedBuilder,PermissionFlagsBits,type Client,type Guild,type GuildMember} from 'discord.js';
 import {quizUnsafePermissions} from './quiz-role-safety.js';
 import {quizWeek} from './quiz-time.js';
@@ -41,9 +42,9 @@ async function roleTarget(guild:Guild,user:string,roleId:string,removing=false){
  for(const channel of channels.values())if(channel&&'permissionOverwrites' in channel){const overwrite=channel.permissionOverwrites.cache.get(roleId);if(overwrite&&quizUnsafePermissions(overwrite.allow.bitfield))throw new Error('Quiz reward role has unsafe channel permissions');}
  return member;
 }
-function rewardLabel(reward:QuizRewardSpec|undefined){if(!reward)return '';return [reward.points?`${reward.points.toLocaleString('en-US')} แต้มปันสุข <:uang:1223563908409720884>`:'',reward.permanentRole?`ยศถาวร <@&${reward.permanentRole}>`:'',reward.weeklyRole?`ยศประจำสัปดาห์ <@&${reward.weeklyRole}>`:''].filter(Boolean).join(' • ');}
-export function quizResultsMessage(round:QuizRewardRound){
- const body=round.standings.map((row,index)=>`${index+1}. <@${row.user}> — **${row.score.toLocaleString('en-US')} คะแนน**${rewardLabel(round.rewards[String(index+1)])?`\n🎁 ${rewardLabel(round.rewards[String(index+1)])}`:''}`).join('\n\n')||'ไม่มีผู้เล่นในรอบนี้';
+function rewardLabel(reward:QuizRewardSpec|undefined,pointEmoji:string){if(!reward)return '';return [reward.points?`${reward.points.toLocaleString('en-US')} แต้มปันสุข ${pointEmoji}`:'',reward.permanentRole?`ยศถาวร <@&${reward.permanentRole}>`:'',reward.weeklyRole?`ยศประจำสัปดาห์ <@&${reward.weeklyRole}>`:''].filter(Boolean).join(' • ');}
+export function quizResultsMessage(round:QuizRewardRound,pointEmoji='🏆'){
+ const body=round.standings.map((row,index)=>`${index+1}. <@${row.user}> — **${row.score.toLocaleString('en-US')} คะแนน**${rewardLabel(round.rewards[String(index+1)],pointEmoji)?`\n🎁 ${rewardLabel(round.rewards[String(index+1)],pointEmoji)}`:''}`).join('\n\n')||'ไม่มีผู้เล่นในรอบนี้';
  return {embeds:[new EmbedBuilder().setColor(0xffd348).setTitle('🏆 ผลเกมตอบคำถามปันสุขประจำสัปดาห์').setDescription(`ปิดรอบ <t:${Math.floor(round.end/1000)}:F>\n\n${body}`).setFooter({text:'รางวัลตามการตั้งค่าของรอบนี้ • ยศที่ส่งไม่สำเร็จรอผู้ดูแลตรวจสอบ'})],allowedMentions:{parse:[] as []}};
 }
 
@@ -124,7 +125,7 @@ export async function sweep(client:Pick<Client,'guilds'>,store:QuizRewardStore,n
     const guild=await client.guilds.fetch(round.guild),channel=await guild.channels.fetch(round.channel,{force:true}),bot=await guild.members.fetchMe({force:true});
     if(!channel||channel.type!==ChannelType.GuildText||!channel.permissionsFor(bot).has([PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.EmbedLinks]))throw new Error('Quiz result channel is unavailable');
     if(!await store.claimAnnouncement(round.guild,round.week))continue;
-    try{await channel.send(quizResultsMessage(round));await store.finishAnnouncement(round.guild,round.week,'sent');}
+    try{await channel.send(quizResultsMessage(round,quizPointEmoji(guild,channel.permissionsFor(bot).has(PermissionFlagsBits.UseExternalEmojis))));await store.finishAnnouncement(round.guild,round.week,'sent');}
     catch(error){try{await store.finishAnnouncement(round.guild,round.week,'review');}catch(reviewError){report('Quiz announcement review persistence failed',reviewError);}report('Quiz announcement requires review',error);}
    }catch(error){report('Quiz announcement preflight failed',error);}
   }

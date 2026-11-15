@@ -1,3 +1,4 @@
+import {quizPointEmoji} from './quiz-emoji.js';
 import {ChannelType,MessageFlags,PermissionFlagsBits,EmbedBuilder,type Client,type Guild,type GuildMember,type Interaction,type ChatInputCommandInteraction} from 'discord.js';
 import {KeyLock} from './role-lock.js';
 import type {QuizStore,QuizSettings} from './quiz-store.js';
@@ -17,7 +18,7 @@ export function createQuizIntegration(client:Client,store:QuizStore,options:{che
   const channelId=kind==='game'?settings.gameChannel:settings.leaderboardChannel;if(!channelId)return;
   const ch=await channel(guild,channelId);const messageId=kind==='game'?settings.gameMessage:settings.leaderboardMessage;
   const pending=kind==='game'?settings.gamePending:settings.leaderboardPending;
-  const payload=kind==='game'?quizPanel():quizLeaderboard(await store.standings(guild.id),quizRewardLabels(settings.rewards));
+  const payload=kind==='game'?quizPanel():quizLeaderboard(await store.standings(guild.id),quizRewardLabels(settings.rewards,quizPointEmoji(guild,ch.permissionsFor(await guild.members.fetchMe()).has(PermissionFlagsBits.UseExternalEmojis))));
   const renderKey=`${guild.id}:${kind}`,signature=JSON.stringify(payload);
   if(messageId){try{const message=await ch.messages.fetch({message:messageId,force:true});if(message.author.id!==client.user?.id)throw new Error('ข้อความควิซไม่ใช่ของบอท');const rendered=renderedPanels.get(renderKey);if(rendered?.message===messageId&&rendered.channel===channelId&&rendered.signature===signature)return;await message.edit({...payload,attachments:[]});renderedPanels.set(renderKey,{message:messageId,channel:channelId,signature});return;}catch(error){if((error as {code?:number}).code!==10008)throw error;renderedPanels.delete(renderKey);}}
   let recovered; if(pending){let before:string|undefined;let complete=false;const found=[];for(let page=0;page<10;page++){const messages=await ch.messages.fetch({limit:100,...(before?{before}:{})});for(const message of messages.values())if(message.author.id===client.user?.id&&message.components.some(row=>'components' in row&&row.components.some(component=>'customId' in component&&component.customId===(kind==='game'?'quiz_start':'quiz_view_my_score'))))found.push(message);if(messages.size<100){complete=true;break;}before=messages.last()!.id;}if(!complete||found.length>1)throw new Error('ตรวจสอบข้อความควิซเดิมไม่ได้ กรุณาลบข้อความซ้ำหรือใช้ห้องใหม่');recovered=found[0];}
