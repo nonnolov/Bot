@@ -38,6 +38,7 @@ export function createQuizIntegration(client:Client,store:QuizStore,options:{che
     const week=Number(i.options.getString('รอบ',true)),decision=i.options.getString('ผล',true);const round=(await store.settlements()).find(r=>r.guild===i.guild.id&&r.week===week);if(!Number.isSafeInteger(week)||!round||round.announcement!=='review')throw new Error('ไม่พบประกาศที่รอตรวจสอบ หรือประกาศยังทำงานอยู่');if(decision!=='sent'&&decision!=='retry')throw new Error('ผลไม่ถูกต้อง');await store.resolveAnnouncement(i.guild.id,week,decision);await i.editReply('บันทึกผลตรวจสอบประกาศแล้ว');return;
    }
    if(i.commandName==='ตั้งค่าควิซ'){
+    await i.editReply('กำลังตรวจห้องและบันทึกการตั้งค่าควิซ…');
     const game=i.options.getChannel('ห้องตู้',true).id,board=i.options.getChannel('ห้องอันดับ',true).id,result=i.options.getChannel('ห้องผล',true).id;
     await channel(i.guild,game);await channel(i.guild,board);await channel(i.guild,result);
     const old=await store.settings(i.guild.id);
@@ -49,7 +50,7 @@ export function createQuizIntegration(client:Client,store:QuizStore,options:{che
      if(oldMessage)try{const ch=await channel(i.guild,oldChannel);const message=await ch.messages.fetch(oldMessage);if(message.author.id!==client.user?.id)throw new Error('ข้อความเดิมไม่ใช่ของบอท');await message.delete();}catch(error){if(![10003,10008].includes((error as {code?:number}).code??0))throw error;}
     }
     const settings=await store.configure(i.guild.id,{gameChannel:game,leaderboardChannel:board,resultChannel:result,banner:'assets/quiz-leaderboard.png',...(old?.gameChannel!==game?{gameMessage:null,gamePending:false}:{}),...(old?.leaderboardChannel!==board?{leaderboardMessage:null,leaderboardPending:false}:{})});
-    await updatePanel(i.guild,settings,'game');await updatePanel(i.guild,settings,'leaderboard');await i.editReply('ตั้งค่าควิซและอัปเดตตู้เกมกับตารางคะแนนแล้ว'+(retiredPending?'\nข้อความในห้องเดิมที่รอตรวจสอบถูกเลิกใช้งานแล้ว กรุณาตรวจสอบและลบข้อความเก่าด้วยตนเอง':''));return;
+    await i.editReply('บันทึกการตั้งค่าแล้ว กำลังสร้างตู้เกมและตารางอันดับ…');await updatePanel(i.guild,settings,'game');await updatePanel(i.guild,settings,'leaderboard');await i.editReply('ตั้งค่าควิซและอัปเดตตู้เกมกับตารางคะแนนแล้ว'+(retiredPending?'\nข้อความในห้องเดิมที่รอตรวจสอบถูกเลิกใช้งานแล้ว กรุณาตรวจสอบและลบข้อความเก่าด้วยตนเอง':''));return;
    }
    if(i.commandName==='รางวัลควิซ'){
     const settings=await store.settings(i.guild.id);if(!settings)throw new Error('กรุณาใช้ /ตั้งค่าควิซ ก่อน');const rank=i.options.getInteger('อันดับ',true),rewards={...settings.rewards};
