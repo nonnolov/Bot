@@ -16,6 +16,8 @@ export const commands=[
  base('จัดการประกาศควิซค้าง','จัดการหลังตรวจสอบห้องประกาศแล้ว',PermissionFlagsBits.Administrator)
   .addStringOption(x=>x.setName('รอบ').setDescription('เลขรอบจากรายการค้าง').setRequired(true))
   .addStringOption(x=>x.setName('ผล').setDescription('ยืนยันผลหลังตรวจสอบ').setRequired(true).addChoices({name:'ประกาศแล้ว',value:'sent'},{name:'ยังไม่ประกาศ ลองใหม่',value:'retry'})),
+ base('ปิดควิซ','พักการเล่นควิซและเก็บคะแนนไว้',null),
+ base('เปิดควิซ','เปิดให้เล่นควิซต่อ',null),
  base('ควิซ','เล่นเกมตอบคำถามส่วนตัว',null),
  base('คะแนนควิซ','ดูคะแนนและอันดับส่วนตัว',null),
  base('ตั้งค่าควิซ','ตั้งห้องตู้เกม ตารางคะแนน และประกาศผล',null)
