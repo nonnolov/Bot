@@ -9,6 +9,7 @@ function quizQuestionOptions(x:SlashCommandSubcommandBuilder){
  return x.addStringOption(o=>o.setName('เฉลย').setDescription('คำตอบที่ถูกต้อง').setRequired(true).addChoices(...['a','b','c','d'].map(value=>({name:value.toUpperCase(),value}))));
 }
 export const commands=[
+ base('โอนเหรียญ','โอนเหรียญปันสุขให้สมาชิกโดยไม่มีค่าธรรมเนียม',null).addUserOption(x=>x.setName('สมาชิก').setDescription('ผู้รับเหรียญในเซิร์ฟเวอร์').setRequired(true)).addIntegerOption(x=>x.setName('จำนวน').setDescription('จำนวนเหรียญที่ต้องการโอน').setRequired(true).setMinValue(1).setMaxValue(1000000000)),
  base('รายการควิซค้าง','ดูยศและประกาศควิซที่ต้องตรวจสอบ',PermissionFlagsBits.Administrator).addIntegerOption(x=>x.setName('หน้า').setDescription('หน้าละ 5 รายการ').setMinValue(1)),
  base('จัดการยศควิซค้าง','จัดการหลังตรวจสอบยศใน Discord แล้ว',PermissionFlagsBits.Administrator)
   .addStringOption(x=>x.setName('รหัส').setDescription('รหัสจากรายการค้าง').setRequired(true))

@@ -1,3 +1,4 @@
+import {CoinTransfer,CoinTransferError} from './coin-transfer.js';
 import {createInteractionRouter} from './interaction-routing.js';
 import {QuizStore} from './quiz-store.js';
 import {createQuizIntegration} from './quiz-discord.js';
@@ -51,7 +52,7 @@ console.log('Database connected and migration verified');
 let voiceConnection:Awaited<ReturnType<typeof connectVoiceDatabase>>;
 try{voiceConnection=await connectVoiceDatabase(databaseUrl,()=>{console.error('Voice points database connection lost; stopping bot');process.exit(1);});}catch(error){await connection.close();throw error;}
 const proxyAgent=configureProxy(process.env.HTTPS_PROXY ?? process.env.https_proxy);
-const { Client, GatewayIntentBits, Events, PermissionFlagsBits, ChannelType, Routes, MessageFlags } = await import('discord.js');
+const { Client, GatewayIntentBits, Events, PermissionFlagsBits, ChannelType, Routes, MessageFlags, EmbedBuilder } = await import('discord.js');
 const { embed } = await import('./embed.js');
 const { punishmentModal, actionPicker } = await import('./punishment-ui.js');
 const { summonsModal } = await import('./summons-ui.js');
@@ -60,6 +61,7 @@ const client=new Client({rest:proxyAgent?{agent:proxyAgent}:{},intents:[GatewayI
 const voiceTracker=new VoiceTracker(voiceConnection.store);
 const gachaExchange=new GachaExchange(voiceConnection.transaction);
 const pointGrant=new PointGrant(voiceConnection.transaction);
+const coinTransfer=new CoinTransfer(voiceConnection.transaction);
 const gachaStore=new GachaStore(voiceConnection.transaction);
 const messageReplies=new MessageReplies(voiceConnection.transaction);
 const voiceInvite=new VoiceInvite(voiceConnection.transaction);
@@ -386,6 +388,11 @@ const handleComponentInteraction=async(interaction:Interaction):Promise<void>=>{
 const handleCommandInteraction=async(interaction:Interaction):Promise<void>=>{if(!interaction.isChatInputCommand()||!interaction.inCachedGuild())return;const i:ChatInputCommandInteraction<'cached'>=interaction;
  if(i.commandName==='ลอตเตอรี่'){
   await i.deferReply({flags:MessageFlags.Ephemeral});await showLotteryWallet(i);return;
+ }
+ if(i.commandName==='โอนเหรียญ'){
+  await i.deferReply({flags:MessageFlags.Ephemeral});let attempted=false;
+  try{const recipient=i.options.getUser('สมาชิก',true),amount=i.options.getInteger('จำนวน',true);if(recipient.id===i.user.id)throw new CoinTransferError('ไม่สามารถโอนให้ตัวเอง');if(recipient.bot)throw new CoinTransferError('ไม่สามารถโอนเหรียญให้บอท');try{await i.guild.members.fetch({user:recipient.id,force:true});}catch(error){if((error as {code?:number}).code===10007)throw new CoinTransferError('ผู้รับต้องเป็นสมาชิกในเซิร์ฟเวอร์นี้');throw error;}attempted=true;const result=await coinTransfer.send(i.id,i.guild.id,i.user.id,recipient.id,amount);const emoji=gachaEmojis(i.guild,i.appPermissions?.has(PermissionFlagsBits.UseExternalEmojis)??false).token;await i.editReply({embeds:[new EmbedBuilder().setColor(0x57f287).setTitle(result.applied?'💸 โอนเหรียญสำเร็จ':'✅ รายการนี้โอนแล้ว').setDescription(`👤 ผู้รับ: <@${recipient.id}>\n${emoji} จำนวน: **${amount.toLocaleString('en-US')} เหรียญปันสุข**\n💰 คงเหลือหลังโอน: **${result.remaining.toLocaleString('en-US')} เหรียญ**\n✨ ไม่มีค่าธรรมเนียม`).setFooter({text:`รหัสรายการ: ${i.id}`})],allowedMentions:{parse:[]}});
+  }catch(error){console.error('Coin transfer failed:',error);await i.editReply({content:error instanceof CoinTransferError?error.message:attempted?`ยังยืนยันผลโอนไม่ได้ กรุณาตรวจยอดก่อนโอนซ้ำ รหัสรายการ ${i.id}`:'ไม่สามารถตรวจสอบผู้รับได้ กรุณาลองใหม่ภายหลัง',allowedMentions:{parse:[]}});}return;
  }
  if(i.commandName==='เพิ่มแต้ม'){
   await i.deferReply({ephemeral:true});let attempted=false;try{const actor=await i.guild.members.fetch({user:i.user.id,force:true});await checkBotAdmin(actor);const user=i.options.getUser('สมาชิก',true);if(user.bot)throw new Error('ไม่สามารถเพิ่มแต้มให้บอท');const amount=i.options.getNumber('จำนวน',true);if(!Number.isFinite(amount)||amount<=0||amount>1000000||Math.abs(amount*1000-Math.round(amount*1000))>1e-7)throw new Error('จำนวนแต้มต้องมากกว่า 0 ถึง 1,000,000 และมีทศนิยมไม่เกิน 3 ตำแหน่ง');attempted=true;const applied=await pointGrant.add(i.id,i.guild.id,user.id,actor.id,amount);await i.editReply({content:`${applied?'เพิ่ม':'รายการนี้เพิ่มไปแล้ว'} **${amount} แต้ม** ให้ <@${user.id}> แล้ว`,allowedMentions:{parse:[]}});}catch(e){console.error('Point grant failed:',e);await i.editReply(attempted?'ไม่สามารถยืนยันผลการเพิ่มแต้มได้ กรุณาตรวจยอดก่อนทำรายการซ้ำ':`เกิดข้อผิดพลาด: ${e instanceof Error?e.message:'ไม่ทราบสาเหตุ'}`);}return;

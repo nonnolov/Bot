@@ -52,6 +52,8 @@ CREATE TABLE IF NOT EXISTS point_grants(id TEXT PRIMARY KEY,guild_id TEXT NOT NU
 ALTER TABLE point_grants ENABLE ROW LEVEL SECURITY;
 CREATE TABLE IF NOT EXISTS bot_admin_roles(guild_id TEXT NOT NULL,role_id TEXT NOT NULL,PRIMARY KEY(guild_id,role_id));
 CREATE TABLE IF NOT EXISTS gacha_settings(guild_id TEXT PRIMARY KEY,config TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS coin_transfers(id TEXT PRIMARY KEY,guild_id TEXT NOT NULL,sender_id TEXT NOT NULL,recipient_id TEXT NOT NULL,amount BIGINT NOT NULL CHECK(amount>0),created_at BIGINT NOT NULL,sender_balance BIGINT NOT NULL CHECK(sender_balance>=0));
+ALTER TABLE coin_transfers ENABLE ROW LEVEL SECURITY;
 CREATE TABLE IF NOT EXISTS gacha_exchanges(id TEXT PRIMARY KEY,guild_id TEXT NOT NULL,user_id TEXT NOT NULL,amount BIGINT NOT NULL CHECK(amount>0),created_at BIGINT NOT NULL);
 CREATE TABLE IF NOT EXISTS gacha_pity(guild_id TEXT NOT NULL,user_id TEXT NOT NULL,misses INTEGER NOT NULL CHECK(misses>=0),PRIMARY KEY(guild_id,user_id));
 CREATE TABLE IF NOT EXISTS gacha_draws(id TEXT PRIMARY KEY,guild_id TEXT NOT NULL,user_id TEXT NOT NULL,data TEXT NOT NULL,status TEXT NOT NULL,created_at BIGINT NOT NULL);
