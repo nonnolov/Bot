@@ -24,3 +24,5 @@ test('secure random generator supplies values usable for a draw',async()=>{
  for(let i=0;i<30;i++){const value=secureGachaRandom();assert.ok(value>=0&&value<1);}
  const result=drawGacha(tiers,0,5,2,secureGachaRandom);assert.ok(result.tierId);
 });
+test('full tiers are excluded as a whole and remaining weights report effective rates',()=>{const full=new Set(['common']);assert.equal(drawGacha(tiers,0,5,2,()=>0,full).tierId,'rare');assert.equal(drawGacha(tiers,0,5,2,()=>0,full).rate,6000);const guaranteed=drawGacha(tiers,4,5,2,()=>0,new Set(['epic']));assert.equal(guaranteed.tierId,'legendary');assert.equal(guaranteed.rate,10000);assert.throws(()=>drawGacha(tiers,4,5,2,()=>0,new Set(['epic','legendary'])),/ที่ว่าง/);assert.throws(()=>drawGacha(tiers,0,5,2,()=>0,new Set(tiers.map(t=>t.id))),/ที่ว่าง/);});
+test('tier member limits accept zero and reject malformed caps',()=>{assert.equal(drawGacha(tiers.map(t=>({...t,maxMembers:0})),0,5,2,()=>0).rate,5000);for(const maxMembers of [-1,1.5,NaN])assert.throws(()=>drawGacha(tiers.map(t=>({...t,maxMembers})),0,5,2,()=>0),/ตั้งค่า/);});

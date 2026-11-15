@@ -9,22 +9,28 @@ export class GachaStore{
  constructor(private transaction:<T>(fn:(sql:SQL)=>Promise<T>)=>Promise<T>){}
  async settings(guild:string):Promise<GachaConfig>{return this.transaction(async sql=>{const result=await sql.query('SELECT config FROM bot_private.gacha_settings WHERE guild_id=$1',[guild]);return result.rows.length?JSON.parse(result.rows[0].config) as GachaConfig:{price:5,limit:5,minimumRank:2,tiers:[]};});}
  async updateSettings(guild:string,update:(value:GachaConfig)=>GachaConfig):Promise<GachaConfig>{return this.transaction(async sql=>{await sql.query('INSERT INTO bot_private.gacha_settings(guild_id,config) VALUES($1,$2) ON CONFLICT DO NOTHING',[guild,JSON.stringify({price:5,limit:5,minimumRank:2,tiers:[]})]);const result=await sql.query('SELECT config FROM bot_private.gacha_settings WHERE guild_id=$1 FOR UPDATE',[guild]);const updated=update(JSON.parse(result.rows[0].config) as GachaConfig);await sql.query('UPDATE bot_private.gacha_settings SET config=$2 WHERE guild_id=$1',[guild,JSON.stringify(updated)]);return updated;});}
- async reserve(id:string,guild:string,user:string,random:()=>number):Promise<GachaDraw>{
+ async reserve(id:string,guild:string,user:string,random:()=>number,holders?:Record<string,string[]>):Promise<GachaDraw>{
   assertFreshInteraction(id);
   if(!id||!guild||!user)throw new Error('ข้อมูลการสุ่มไม่ถูกต้อง');
   return this.transaction(async sql=>{
+   const row=await sql.query('SELECT config FROM bot_private.gacha_settings WHERE guild_id=$1 FOR UPDATE',[guild]);if(!row.rows.length)throw new GachaExpectedError('ยังไม่ได้ตั้งค่ากาชา');
    const account=await sql.query('SELECT tokens FROM bot_private.voice_accounts WHERE guild_id=$1 AND user_id=$2 FOR UPDATE',[guild,user]);
    if(!account.rows.length)throw new GachaExpectedError('เหรียญไม่เพียงพอ');
    const prior=await sql.query('SELECT guild_id,user_id,data FROM bot_private.gacha_draws WHERE id=$1',[id]);
    if(prior.rows.length){if(prior.rows[0].guild_id!==guild||prior.rows[0].user_id!==user)throw new Error('รหัสการสุ่มไม่ตรงกัน');return JSON.parse(prior.rows[0].data) as GachaDraw;}
    const pending=await sql.query("SELECT id FROM bot_private.gacha_draws WHERE guild_id=$1 AND user_id=$2 AND status IN ('pending','executing','review') LIMIT 1",[guild,user]);
    if(pending.rows.length)throw new GachaExpectedError('มีรายการสุ่มค้างตรวจสอบ กรุณาติดต่อผู้ดูแล');
-   const row=await sql.query('SELECT config FROM bot_private.gacha_settings WHERE guild_id=$1',[guild]);if(!row.rows.length)throw new GachaExpectedError('ยังไม่ได้ตั้งค่ากาชา');
    const config=JSON.parse(row.rows[0].config) as GachaConfig;if(!Number.isSafeInteger(config.price)||config.price<1||config.price>1000000000||!Array.isArray(config.tiers)||!config.guaranteeTier||!config.tiers.some(t=>t.id===config.guaranteeTier&&t.rank===config.minimumRank)||!config.resultChannel)throw new GachaExpectedError('กรุณาตั้ง Tier การันตีและห้องผลสุ่มก่อนใช้งาน');
+   const capped=config.tiers.filter(t=>(t.maxMembers??0)>0),full=new Set<string>();
+   if(capped.length){
+    if(!holders||capped.some(t=>!Object.hasOwn(holders,t.id)||!Array.isArray(holders[t.id])||holders[t.id].some(user=>typeof user!=='string'||!user)))throw new GachaExpectedError('ไม่สามารถตรวจสอบจำนวนสมาชิก Tier ได้ กรุณาลองใหม่');
+    const reservations=(await sql.query("SELECT user_id,data FROM bot_private.gacha_draws WHERE guild_id=$1 AND status IN ('pending','executing','review')",[guild])).rows;
+    for(const tier of capped){const users=new Set(holders[tier.id]);for(const reservation of reservations){const draw=JSON.parse(reservation.data) as GachaDraw;if(draw.tierId===tier.id)users.add(String(reservation.user_id));}if(users.size>=tier.maxMembers!)full.add(tier.id);}
+   }
    if(BigInt(account.rows[0].tokens)<BigInt(config.price))throw new GachaExpectedError('เหรียญไม่เพียงพอ');
    await sql.query('INSERT INTO bot_private.gacha_pity(guild_id,user_id,misses) VALUES($1,$2,0) ON CONFLICT DO NOTHING',[guild,user]);
    const pity=await sql.query('SELECT misses FROM bot_private.gacha_pity WHERE guild_id=$1 AND user_id=$2 FOR UPDATE',[guild,user]);
-   const previousMisses=Number(pity.rows[0].misses);let selected:ReturnType<typeof drawGacha>;try{selected=drawGacha(config.tiers,previousMisses,config.limit,config.minimumRank,random);}catch(error){if(error instanceof Error&&error.message==='การตั้งค่า Tier หรือการันตีไม่ถูกต้อง')throw new GachaExpectedError('การตั้งค่า Tier หรือการันตีไม่ถูกต้อง กรุณาแจ้งผู้ดูแล');throw error;}const result={...selected,price:config.price,limit:config.limit,previousMisses,resultChannel:config.resultChannel};
+   const previousMisses=Number(pity.rows[0].misses);let selected:ReturnType<typeof drawGacha>;try{selected=drawGacha(config.tiers,previousMisses,config.limit,config.minimumRank,random,full);}catch(error){if(error instanceof Error&&error.message==='ไม่มี Tier ที่ยังมีที่ว่างสำหรับการสุ่มนี้')throw new GachaExpectedError(error.message);if(error instanceof Error&&error.message==='การตั้งค่า Tier หรือการันตีไม่ถูกต้อง')throw new GachaExpectedError('การตั้งค่า Tier หรือการันตีไม่ถูกต้อง กรุณาแจ้งผู้ดูแล');throw error;}const result={...selected,price:config.price,limit:config.limit,previousMisses,resultChannel:config.resultChannel};
    await sql.query('UPDATE bot_private.voice_accounts SET tokens=tokens-$3 WHERE guild_id=$1 AND user_id=$2',[guild,user,config.price]);
    await sql.query('UPDATE bot_private.gacha_pity SET misses=$3 WHERE guild_id=$1 AND user_id=$2',[guild,user,result.misses]);
    await sql.query("INSERT INTO bot_private.gacha_draws(id,guild_id,user_id,data,status,created_at) VALUES($1,$2,$3,$4,'pending',$5)",[id,guild,user,JSON.stringify(result),Date.now()]);return result;

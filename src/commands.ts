@@ -65,7 +65,7 @@ export const commands=[
  base('ตั้งค่าทียร์','สร้างหรือเปลี่ยนเรทและลำดับของ Tier',null)
   .addStringOption(x=>x.setName('ชื่อ').setDescription('ชื่อ Tier').setRequired(true).setMaxLength(40))
   .addNumberOption(x=>x.setName('โอกาส').setDescription('เรทเปอร์เซ็นต์ เช่น 15').setRequired(true).setMinValue(0).setMaxValue(100))
-  .addIntegerOption(x=>x.setName('ลำดับ').setDescription('ลำดับความหายาก ตัวเลขมากคือหายาก').setRequired(true).setMinValue(0).setMaxValue(100)).addBooleanOption(x=>x.setName('อนุญาตสิทธิ์').setDescription('อนุญาตยศที่มีสิทธิ์ทุกชนิด รวม Administrator')),
+  .addIntegerOption(x=>x.setName('ลำดับ').setDescription('ลำดับความหายาก ตัวเลขมากคือหายาก').setRequired(true).setMinValue(0).setMaxValue(100)).addBooleanOption(x=>x.setName('อนุญาตสิทธิ์').setDescription('อนุญาตยศที่มีสิทธิ์ทุกชนิด รวม Administrator')).addIntegerOption(x=>x.setName('จำกัดคน').setDescription('ผู้ถือยศรวมทั้ง Tier สูงสุดกี่คน ใส่ 0 เพื่อไม่จำกัด').setMinValue(0).setMaxValue(1000000)),
  base('ลบทียร์','ลบ Tier และนำยศใน Tier ออกจากตู้',null).addStringOption(x=>x.setName('ชื่อ').setDescription('ชื่อ Tier').setRequired(true)),
  base('ตั้งยศกาชา','เลือกหลายยศเพื่อเพิ่มไปยัง Tier',null).addStringOption(x=>x.setName('เทียร์').setDescription('ชื่อ Tier').setRequired(true)),
  base('ลบยศกาชา','นำยศออกจากตู้กาชา',null).addRoleOption(x=>x.setName('ยศ').setDescription('ยศรางวัล').setRequired(true)),

@@ -1,3 +1,4 @@
+import {currentGachaHolders} from './gacha-capacity.js';
 import {removeMissingGachaRoles} from './gacha-role-cleanup.js';
 import {CoinTransfer,CoinTransferError} from './coin-transfer.js';
 import {createInteractionRouter} from './interaction-routing.js';
@@ -181,10 +182,12 @@ const handleComponentInteraction=async(interaction:Interaction):Promise<void>=>{
  }
  if(interaction.isButton()&&interaction.customId==='gacha_roll'){
   await interaction.deferUpdate();let reserveAttempted=false,claimed=false;activeGacha.add(interaction.id);
-  try{
+  try{await gachaAdminLocks.run(interaction.guild.id,async()=>{
    const config=await gachaStore.settings(interaction.guild.id);if(!config.resultChannel)throw new Error('ยังไม่ได้ตั้งห้องผลสุ่ม');validateResultChannels(interaction.channelId,config.resultChannel);
    const preflight=await textChannel(interaction.guild,config.resultChannel);const bot=await interaction.guild.members.fetchMe();if(!preflight.permissionsFor(bot).has([PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.EmbedLinks]))throw new Error('บอทไม่มีสิทธิ์ส่งผลในห้องที่ตั้งค่า');
-   const result=await gachaAdminLocks.run(interaction.guild.id,async()=>{const current=await synchronizeGachaRoles(interaction.guild);if(current.tiers.some(tier=>!tier.roles.length))throw new GachaExpectedError('มี Tier ที่ยังไม่มียศ กรุณาให้ผู้ดูแลเพิ่มยศก่อนสุ่ม เหรียญยังไม่ถูกหัก');reserveAttempted=true;return gachaStore.reserve(interaction.id,interaction.guild.id,interaction.user.id,secureGachaRandom);});
+   const current=await synchronizeGachaRoles(interaction.guild);if(current.tiers.some(tier=>!tier.roles.length))throw new GachaExpectedError('มี Tier ที่ยังไม่มียศ กรุณาให้ผู้ดูแลเพิ่มยศก่อนสุ่ม เหรียญยังไม่ถูกหัก');
+   let holders:Record<string,string[]>|undefined;if(current.tiers.some(tier=>(tier.maxMembers??0)>0)){const members=await interaction.guild.members.fetch({withPresences:false,time:15000});holders=currentGachaHolders(current.tiers,[...members.values()].map(member=>({id:member.id,bot:member.user.bot,roles:new Set(member.roles.cache.keys())})));}
+   reserveAttempted=true;const result=await gachaStore.reserve(interaction.id,interaction.guild.id,interaction.user.id,secureGachaRandom,holders);
    claimed=await gachaStore.claim(interaction.id,interaction.guild.id);if(!claimed)return;
    const channel=await textChannel(interaction.guild,result.resultChannel);if(!channel.permissionsFor(bot).has([PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.EmbedLinks]))throw new Error('บอทไม่มีสิทธิ์ส่งผลในห้องที่ตั้งค่า');
    const currentSettings=await gachaStore.settings(interaction.guild.id);const selectedTier=currentSettings.tiers.find(t=>t.id===result.tierId&&t.roles.includes(result.roleId));if(!selectedTier)throw new Error('Tier หรือยศเปลี่ยนไประหว่างการสุ่ม');const permissionMode=tierPermissionMode(selectedTier);await interaction.guild.roles.fetch();const role=await interaction.guild.roles.fetch(result.roleId,{force:true});if(!role||role.id===interaction.guild.id||role.managed||hasUnsafeRolePermissions(role.permissions.bitfield,permissionMode)||await hasRoleGrants(interaction.guild,result.roleId,permissionMode)||await isPunishmentRole(interaction.guild.id,result.roleId)||!bot.permissions.has(PermissionFlagsBits.ManageRoles)||bot.roles.highest.comparePositionTo(role)<=0)throw new Error('บอทไม่สามารถให้ยศนี้ได้ โปรดให้ผู้ดูแลตรวจสอบ');
@@ -196,6 +199,7 @@ const handleComponentInteraction=async(interaction:Interaction):Promise<void>=>{
    await gachaStore.finish(interaction.id,interaction.guild.id,'done');
    const published=await publishPanelResult(interaction.channelId,channel.id,()=>interaction.followUp(privatePanelResult(resultEmbed)));
    if(!published)await interaction.followUp({content:`สุ่มสำเร็จแล้ว ดูผลได้ที่ <#${channel.id}> แต่แสดงผลในห้องตู้ไม่สำเร็จ`,ephemeral:true,allowedMentions:{parse:[]}}).catch(()=>{});
+   });
   }catch(error){console.error('Gacha draw failed:',error);if(claimed)await gachaStore.finish(interaction.id,interaction.guild.id,'review').catch(()=>{});const content=error instanceof GachaExpectedError?`สุ่มไม่ได้: ${error.message}`:reserveAttempted?'ยังยืนยันผลการสุ่มไม่ได้ กรุณาตรวจสอบยอดและให้ผู้ดูแลตรวจสอบรายการค้างก่อนสุ่มใหม่':`สุ่มไม่ได้: ${error instanceof Error?error.message:'กรุณาลองใหม่ภายหลัง'}`;await interaction.followUp({content,ephemeral:true}).catch(()=>{});}finally{activeGacha.delete(interaction.id);}return;
  }
  if(interaction.isButton()&&interaction.customId==='gacha_exchange'){
@@ -456,12 +460,12 @@ const handleCommandInteraction=async(interaction:Interaction):Promise<void>=>{if
  }
  if(['ตั้งค่าทียร์','ลบทียร์','ลบยศกาชา','ตั้งราคากาชา','ตั้งการันตีกาชา'].includes(name)){
   await gachaAdminLocks.run(g.id,async()=>{
-  const roleId=name==='ลบยศกาชา'?i.options.getRole('ยศ',true).id:'';const allowPermissions=name==='ตั้งค่าทียร์'?i.options.getBoolean('อนุญาตสิทธิ์'):null;if(allowPermissions===true&&!actor.permissions.has(PermissionFlagsBits.Administrator))throw new Error('ต้องมีสิทธิ์ Administrator เพื่ออนุญาตทุกสิทธิ์');
+  const roleId=name==='ลบยศกาชา'?i.options.getRole('ยศ',true).id:'';const maxMembers=name==='ตั้งค่าทียร์'?i.options.getInteger('จำกัดคน'):null;const allowPermissions=name==='ตั้งค่าทียร์'?i.options.getBoolean('อนุญาตสิทธิ์'):null;if(allowPermissions===true&&!actor.permissions.has(PermissionFlagsBits.Administrator))throw new Error('ต้องมีสิทธิ์ Administrator เพื่ออนุญาตทุกสิทธิ์');
   const tierName=name==='ตั้งค่าทียร์'||name==='ลบทียร์'?i.options.getString('ชื่อ',true).trim():name==='ตั้งการันตีกาชา'?i.options.getString('เทียร์',true).trim():'';
   if(name==='ตั้งค่าทียร์'&&allowPermissions===false){const settings=await gachaStore.settings(g.id);const tier=settings.tiers.find(t=>t.id===tierName);if(tier){for(const id of tier.roles){const role=await g.roles.fetch(id,{force:true});if(!role||hasUnsafeRolePermissions(role.permissions.bitfield,'none')||await hasRoleGrants(g,id,'none'))throw new Error(`ยศ ${role?.name??id} ยังมีสิทธิ์นอกเหนือจากดูห้อง กรุณาลบสิทธิ์หรือยศออกจาก Tier ก่อนปิดตัวเลือก`);}}}
   const updated=await gachaStore.updateSettings(g.id,c=>{
    if(tierName.length>40||/[\r\n@]/.test(tierName))throw new Error('ชื่อ Tier ไม่ถูกต้อง');
-   if(name==='ตั้งค่าทียร์'){if(!tierName)throw new Error('กรุณากรอกชื่อ Tier');const percent=i.options.getNumber('โอกาส',true);const weight=Math.round(percent*100);if(Math.abs(percent*100-weight)>1e-7)throw new Error('เรทมีทศนิยมได้ไม่เกิน 2 ตำแหน่ง');const rank=i.options.getInteger('ลำดับ',true);if(c.tiers.some(t=>t.id!==tierName&&t.rank===rank))throw new Error('ลำดับ Tier ต้องไม่ซ้ำกัน');const existing=c.tiers.find(t=>t.id===tierName);if(!existing&&c.tiers.length>=20)throw new Error('สร้างได้สูงสุด 20 Tier');if(existing){existing.weight=weight;existing.rank=rank;if(allowPermissions!==null)existing.allowPermissions=allowPermissions;}else c.tiers.push({id:tierName,weight,rank,roles:[],allowPermissions:allowPermissions??false});}
+   if(name==='ตั้งค่าทียร์'){if(!tierName)throw new Error('กรุณากรอกชื่อ Tier');const percent=i.options.getNumber('โอกาส',true);const weight=Math.round(percent*100);if(Math.abs(percent*100-weight)>1e-7)throw new Error('เรทมีทศนิยมได้ไม่เกิน 2 ตำแหน่ง');const rank=i.options.getInteger('ลำดับ',true);if(c.tiers.some(t=>t.id!==tierName&&t.rank===rank))throw new Error('ลำดับ Tier ต้องไม่ซ้ำกัน');const existing=c.tiers.find(t=>t.id===tierName);if(!existing&&c.tiers.length>=20)throw new Error('สร้างได้สูงสุด 20 Tier');if(existing){existing.weight=weight;existing.rank=rank;if(allowPermissions!==null)existing.allowPermissions=allowPermissions;if(maxMembers!==null)existing.maxMembers=maxMembers;}else c.tiers.push({id:tierName,weight,rank,roles:[],allowPermissions:allowPermissions??false,maxMembers:maxMembers??0});}
    if(name==='ลบทียร์'){if(!c.tiers.some(t=>t.id===tierName))throw new Error('ไม่พบ Tier');if(c.guaranteeTier===tierName)throw new Error('กรุณาตั้ง Tier การันตีอื่นก่อนลบ');c.tiers=c.tiers.filter(t=>t.id!==tierName);}
    if(name==='ลบยศกาชา'){if(!c.tiers.some(t=>t.roles.includes(roleId)))throw new Error('ไม่พบยศในตู้');for(const tier of c.tiers)tier.roles=tier.roles.filter(id=>id!==roleId);}
    if(name==='ตั้งราคากาชา')c.price=i.options.getInteger('ราคา',true);
